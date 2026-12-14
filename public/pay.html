@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Join Alcovia · Enrolment</title>
+  <link rel="stylesheet" href="/static/ui.css">
+  <style>
+    body { background: var(--bg); }
+    .wrap { max-width: 1040px; margin: 0 auto; padding: 28px 20px 60px; }
+    .top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 36px; }
+    .hero { display: grid; grid-template-columns: 1.05fr .95fr; gap: 36px; align-items: start; }
+    @media (max-width: 860px) { .hero { grid-template-columns: 1fr; } }
+    .eyebrow { font-size: 12px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: var(--brand); }
+    .big { font: 600 44px/1.05 var(--serif); letter-spacing: -.02em; margin: 10px 0 16px; }
+    .big em { font-style: normal; background: linear-gradient(transparent 62%, var(--accent) 62%); }
+    .lede { font-size: 16px; color: var(--muted); max-width: 46ch; }
+    .incl { list-style: none; padding: 0; margin: 26px 0 0; display: grid; gap: 12px; }
+    .incl li { display: grid; grid-template-columns: 30px 1fr; gap: 10px; align-items: start; }
+    .incl .i { width: 30px; height: 30px; border-radius: 9px; background: var(--surface); border: 1px solid var(--line); display: grid; place-items: center; }
+    .incl b { display: block; }
+    .checkout { padding: 24px; }
+    .price { display: flex; align-items: baseline; gap: 8px; margin: 6px 0 18px; }
+    .price .amt { font: 600 34px var(--serif); }
+    .secure { display: flex; align-items: center; gap: 6px; justify-content: center; margin-top: 12px; font-size: 12px; color: var(--faint); }
+    .paybtn { width: 100%; height: 46px; font-size: 15px; justify-content: center; margin-top: 6px; }
+    .done { text-align: center; padding: 34px 24px; }
+    .done .tick { width: 56px; height: 56px; border-radius: 50%; background: var(--ok-bg); color: var(--ok); display: grid; place-items: center; font-size: 26px; margin: 0 auto 14px; }
+    .steps { text-align: left; margin: 18px 0 0; padding: 0; list-style: none; counter-reset: s; }
+    .steps li { counter-increment: s; position: relative; padding: 0 0 12px 34px; }
+    .steps li::before { content: counter(s); position: absolute; left: 0; top: 0; width: 22px; height: 22px; border-radius: 50%; background: var(--ink); color: #fff; font-size: 12px; display: grid; place-items: center; }
+    /* mock gateway sheet */
+    .sheet-bg { position: fixed; inset: 0; background: rgba(23,20,15,.5); display: grid; place-items: center; z-index: 50; }
+    .sheet { width: min(380px, 92vw); background: #fff; border-radius: 14px; overflow: hidden; box-shadow: var(--shadow-lg); }
+    .sheet-head { background: #1d2433; color: #fff; padding: 16px 18px; }
+    .sheet-body { padding: 18px; }
+    .testcard { border: 1px dashed var(--line-strong); border-radius: 10px; padding: 12px; font-family: var(--mono); font-size: 13px; background: var(--surface-2); }
+  </style>
+  <script src="https://checkout.razorpay.com/v1/checkout.js" async></script>
+</head>
+<body>
+  <div class="wrap">
+    <div class="top">
+      <span class="brandmark"><span class="logo">A</span>alcovia</span>
+      <span class="chip" id="mode-chip">…</span>
+    </div>
+    <div class="hero">
+      <div>
+        <div class="eyebrow">Ambition building program · ages 11–16</div>
+        <div class="big">Start your teen's <em>legacy-building</em> year.</div>
+        <p class="lede">1:1 mentors, a community of driven teenagers, and real businesses launched — with fitness, focus and wellbeing looked after along the way.</p>
+        <ul class="incl">
+          <li><span class="i">🎯</span><span><b>1:1 mentor sessions</b><span class="muted small">Matched to your teen's goals after onboarding</span></span></li>
+          <li><span class="i">📒</span><span><b>Daily study & health log</b><span class="muted small">In the Alcovia app, with nudges when they slip</span></span></li>
+          <li><span class="i">🚀</span><span><b>Launch a real business</b><span class="muted small">From idea sprint to first customer</span></span></li>
+          <li><span class="i">🤝</span><span><b>A dedicated CRO for parents</b><span class="muted small">One person who knows your family</span></span></li>
+        </ul>
+      </div>
+
+      <div class="card checkout" id="panel">
+        <h2>Enrol your child</h2>
+        <div class="price"><span class="amt" id="amt">₹4,999</span><span class="muted">first month</span></div>
+        <form id="f" class="stack">
+          <div class="grid2">
+            <label class="field"><span>Student's full name</span><input name="name" required autocomplete="off"></label>
+            <label class="field"><span>Grade</span><select name="grade"><option>6</option><option>7</option><option selected>8</option><option>9</option><option>10</option><option>11</option><option>12</option></select></label>
+          </div>
+          <label class="field"><span>Parent's full name</span><input name="parentName" required autocomplete="name"></label>
+          <div class="grid2">
+            <label class="field"><span>Parent's mobile (WhatsApp)</span><input name="parentPhone" required inputmode="tel" placeholder="98xxxxxxxx" autocomplete="tel"></label>
+            <label class="field"><span>Parent's email</span><input name="parentEmail" type="email" required autocomplete="email"></label>
+          </div>
+          <label class="field"><span>Student's mobile <span class="faint">(optional)</span></span><input name="studentPhone" inputmode="tel"></label>
+          <div id="err"></div>
+          <button class="btn accent paybtn" id="go">Pay ₹4,999 & enrol</button>
+          <div class="secure">🔒 <span id="secure-txt">Payments secured</span></div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+<script type="module">
+const $ = s => document.querySelector(s);
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const post = async (u, b) => { const r = await fetch(u, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) }); const d = await r.json(); if (!r.ok) throw new Error(d.error); return d; };
+const cfg = await (await fetch('/api/pay/config')).json();
+$('#mode-chip').className = 'chip ' + (cfg.mode === 'test' ? 'info' : 'warn');
+$('#mode-chip').innerHTML = `<span class="dot"></span>${cfg.mode === 'test' ? 'Razorpay test mode · no real money' : 'Demo gateway · no real money'}`;
+$('#secure-txt').textContent = cfg.mode === 'test' ? 'Payments by Razorpay (test mode)' : 'Demo checkout (add Razorpay test keys to use Razorpay)';
+
+let busy = false;
+$('#f').onsubmit = async e => {
+  e.preventDefault();
+  if (busy) return; // a double click never creates two orders
+  busy = true; $('#go').disabled = true; $('#err').innerHTML = '';
+  try {
+    const order = await post('/api/pay/order', Object.fromEntries(new FormData(e.target)));
+    if (order.mode === 'test') openRazorpay(order); else openMock(order);
+  } catch (err) { fail(err.message); }
+};
+function fail(msg) { $('#err').innerHTML = `<div class="errors">${esc(msg)}</div>`; busy = false; $('#go').disabled = false; }
+
+function openRazorpay(order) {
+  const rzp = new Razorpay({
+    key: order.keyId, order_id: order.orderId, amount: order.amount, currency: order.currency,
+    name: 'Alcovia', description: 'Ambition Building Program · first month',
+    prefill: { name: order.enrollment.parentName, email: order.enrollment.parentEmail, contact: order.enrollment.parentPhone },
+    theme: { color: '#7b1e2b' },
+    handler: async resp => {
+      try { const r = await post('/api/pay/verify', resp); success(order, r); } catch (err) { fail(err.message); }
+    },
+    modal: { ondismiss: () => fail('Payment cancelled. You can try again.') },
+  });
+  rzp.on('payment.failed', r => fail(r.error?.description ?? 'Payment failed'));
+  rzp.open();
+}
+
+function openMock(order) {
+  const bg = document.createElement('div');
+  bg.className = 'sheet-bg';
+  bg.innerHTML = `<div class="sheet"><div class="sheet-head"><div class="small" style="opacity:.7">Demo payment gateway</div><div style="font:600 20px var(--serif)">₹${(order.amount / 100).toLocaleString('en-IN')}</div><div class="small" style="opacity:.7">${esc(order.orderId)}</div></div>
+    <div class="sheet-body stack"><div class="testcard">Test card 4111 1111 1111 1111<br>Exp 12/30 · CVV 123</div>
+    <div class="small muted">This stands in for Razorpay Checkout. On success it fires the same signed <code>payment.captured</code> webhook, twice, to show duplicates are ignored.</div>
+    <button class="btn primary paybtn" id="mock-pay">Pay ₹${(order.amount / 100).toLocaleString('en-IN')}</button><button class="btn paybtn" id="mock-cancel">Cancel</button></div></div>`;
+  document.body.append(bg);
+  $('#mock-cancel').onclick = () => { bg.remove(); fail('Payment cancelled. You can try again.'); };
+  $('#mock-pay').onclick = async () => {
+    $('#mock-pay').disabled = true; $('#mock-pay').textContent = 'Processing…';
+    try { const r = await post('/api/pay/mock-complete', { orderId: order.orderId }); bg.remove(); success(order, r); }
+    catch (err) { bg.remove(); fail(err.message); }
+  };
+}
+
+function success(order, r) {
+  const e = order.enrollment;
+  $('#panel').innerHTML = `<div class="done"><div class="tick">✓</div><h2>Welcome to Alcovia, ${esc(e.name.split(' ')[0])}!</h2>
+    <p class="muted">Payment received. Here's what happens next — automatically:</p>
+    <ol class="steps"><li>${esc(e.parentName)} gets a secure onboarding form on WhatsApp & email <span class="faint">(between 8 AM and 8 PM)</span></li><li>After the form, the app download link goes to you${e.studentPhone ? ' and your child' : ''}</li><li>Your child logs in and answers a few questions to personalise their plan</li></ol>
+    ${r.duplicateDelivery?.duplicate ? '<div class="notice small" style="margin-top:10px">Demo: the webhook was delivered twice; the second one was recognised and ignored.</div>' : ''}
+    <div class="row" style="justify-content:center;margin-top:16px"><a class="btn" href="/admin#/student/${r.studentId}" target="_blank">See it in the admin panel ↗</a><a class="btn" href="/pay">Enrol another</a></div></div>`;
+}
+</script>
+</body>
+</html>

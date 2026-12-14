@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Alcovia app (simulator)</title>
+  <link rel="stylesheet" href="/static/ui.css">
+  <style>
+    body { min-height: 100vh; display: grid; place-items: center; padding: 24px; background: radial-gradient(circle at 30% 20%, #fff 0, var(--bg) 60%); }
+    .layout { display: flex; gap: 32px; align-items: center; flex-wrap: wrap; justify-content: center; }
+    .side { max-width: 280px; }
+    .phone { width: 360px; height: min(740px, calc(100vh - 48px)); min-height: 560px; border-radius: 46px; background: #111; padding: 12px; box-shadow: var(--shadow-lg); }
+    .screen { width: 100%; height: 100%; border-radius: 36px; background: var(--bg); overflow: hidden; display: flex; flex-direction: column; position: relative; }
+    .status { height: 38px; display: flex; justify-content: space-between; align-items: center; padding: 0 26px; font-size: 12.5px; font-weight: 600; }
+    .app { flex: 1; overflow-y: auto; padding: 8px 22px 22px; display: flex; flex-direction: column; }
+    .app h1 { font-size: 26px; line-height: 1.15; margin: 18px 0 8px; }
+    .grow { flex: 1; }
+    .big-btn { width: 100%; height: 50px; justify-content: center; font-size: 15px; border-radius: 14px; }
+    .opt { width: 100%; justify-content: flex-start; height: auto; min-height: 50px; padding: 12px 16px; border-radius: 14px; margin-bottom: 8px; font-size: 15px; white-space: normal; text-align: left; }
+    .opt.on { border-color: var(--ink); background: var(--idle-bg); }
+    .bar { height: 5px; background: var(--line); border-radius: 99px; overflow: hidden; margin: 10px 0 4px; }
+    .bar i { display: block; height: 100%; background: var(--brand); transition: width .3s; }
+    .otp { letter-spacing: .5em; font-size: 22px; text-align: center; font-family: var(--mono); }
+    .tile { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 14px 16px; margin-bottom: 10px; }
+    .tile b { display: block; margin-bottom: 2px; }
+    .hint { background: #fff8db; border: 1px solid #f1df9a; color: #6b5300; border-radius: 10px; padding: 8px 10px; font-size: 12px; }
+  </style>
+</head>
+<body>
+  <div class="layout">
+    <div class="side">
+      <span class="brandmark"><span class="logo">A</span>Student app</span>
+      <p class="muted">A browser stand-in for the Android app. Logging in here with an OTP is what the engine treats as <b>“installed & first login”</b>.</p>
+      <p class="small muted">Use the student's mobile number, or the parent's if no student number was given. The OTP arrives by SMS (it's in the admin outbox; the yellow hint reads it for you).</p>
+      <button class="btn sm" id="logout">Log out</button>
+    </div>
+    <div class="phone"><div class="screen">
+      <div class="status"><span id="clk">9:41</span><span>●●● ▮</span></div>
+      <div class="app" id="app"></div>
+    </div></div>
+  </div>
+<script type="module">
+const $ = s => document.querySelector(s);
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+let token = localStorage.getItem('alc_app_token');
+async function call(method, path, body) {
+  const r = await fetch(path, { method, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) }, body: body ? JSON.stringify(body) : undefined });
+  const d = await r.json();
+  if (r.status === 401 && token && path !== '/api/app/otp/verify') { localStorage.removeItem('alc_app_token'); token = null; login(); throw new Error(d.error); }
+  if (!r.ok) throw new Error(d.error);
+  return d;
+}
+const params = new URLSearchParams(location.search);
+$('#logout').onclick = () => { localStorage.removeItem('alc_app_token'); token = null; login(); };
+setInterval(() => $('#clk').textContent = new Date().toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' }), 10000);
+
+function login(msg = '') {
+  $('#app').innerHTML = `
+    <div class="grow"></div>
+    ${params.get('from') === 'apk' ? '<div class="hint">📦 App installed from your download link. Now log in.</div>' : ''}
+    ${params.get('link') ? `<div class="errors small">That download link is ${esc(params.get('link'))}. Ask your CRO for a new one.</div>` : ''}
+    <h1>Welcome to<br>Alcovia</h1>
+    <p class="muted">Log in with your mobile number.</p>
+    <form id="f" class="stack"><input id="phone" inputmode="tel" placeholder="Mobile number" required style="height:50px;border-radius:14px;font-size:16px">
+    <div id="err">${msg ? `<div class="errors small">${esc(msg)}</div>` : ''}</div>
+    <button class="btn primary big-btn">Send code</button></form>`;
+  $('#f').onsubmit = async e => {
+    e.preventDefault();
+    const phone = $('#phone').value;
+    try { await call('POST', '/api/app/otp/request', { phone }); otp(phone); }
+    catch (err) { $('#err').innerHTML = `<div class="errors small">${esc(err.message)}</div>`; }
+  };
+}
+
+function otp(phone) {
+  $('#app').innerHTML = `<div class="grow"></div><h1>Enter the code</h1><p class="muted">Sent by SMS to ${esc(phone)}</p>
+    <form id="f" class="stack"><input id="code" class="otp" maxlength="6" inputmode="numeric" autocomplete="one-time-code" required style="height:54px;border-radius:14px">
+    <div class="hint" id="hint">Demo: reading the SMS…</div><div id="err"></div>
+    <button class="btn primary big-btn">Verify & log in</button><button type="button" class="btn ghost" id="back">Use a different number</button></form>`;
+  $('#back').onclick = () => login();
+  setTimeout(async () => {
+    const r = await fetch(`/api/app/dev/last-otp?phone=${encodeURIComponent(phone)}`).then(r => r.json());
+    $('#hint').innerHTML = r.otp ? `Demo: your SMS says <b class="mono">${r.otp}</b> <button type="button" class="btn sm" id="fill">Fill</button>` : 'Demo: SMS not found in outbox yet';
+    if (r.otp) $('#fill').onclick = () => { $('#code').value = r.otp; };
+  }, 1200);
+  $('#f').onsubmit = async e => {
+    e.preventDefault();
+    try { const r = await call('POST', '/api/app/otp/verify', { phone, code: $('#code').value }); token = r.token; localStorage.setItem('alc_app_token', token); home(); }
+    catch (err) { $('#err').innerHTML = `<div class="errors small">${esc(err.message)}</div>`; }
+  };
+}
+
+async function home(st) {
+  try { st ??= await call('GET', '/api/app/state'); } catch { return; }
+  if (st.student.stage === 'APP_ONBOARDING' && st.question) return question(st);
+  const fmtCards = st.cards.map(c => `<div class="tile"><b>${esc(c.title)}</b><span class="small muted">${esc(c.body)}</span></div>`).join('');
+  $('#app').innerHTML = `
+    <h1>Hi ${esc(st.student.firstName)} 👋</h1><p class="muted" style="margin-top:0">Your personalised plan</p>
+    <div class="tile" style="background:${st.loggedToday ? 'var(--ok-bg)' : '#fff8db'}">
+      <b>${st.loggedToday ? 'Today\'s study log is in ✓' : 'Log today\'s study session'}</b>
+      ${st.loggedToday ? '<span class="small muted">Nice. Keep the streak going tomorrow.</span>' : `<form id="log" class="row" style="margin-top:8px"><input name="minutes" type="number" min="5" max="600" value="45" style="width:80px"><span class="small muted">minutes</span><button class="btn sm primary" style="margin-left:auto">Log</button></form>`}
+    </div>
+    ${st.sessions.map(s => `<div class="tile"><b>${esc(s.title)}</b><span class="small muted">${esc(s.when)} · ${esc(s.status)}</span>${s.status === 'scheduled' ? `<button class="btn sm" data-join="${s.id}" style="margin-top:8px">Join session</button>` : ''}</div>`).join('')}
+    ${fmtCards}`;
+  $('#log')?.addEventListener('submit', async e => { e.preventDefault(); home(await call('POST', '/api/app/log', { minutes: e.target.minutes.value })); });
+  document.querySelectorAll('[data-join]').forEach(b => b.onclick = async () => home(await call('POST', `/api/app/sessions/${b.dataset.join}/join`)));
+}
+
+function question(st) {
+  const q = st.question;
+  const total = st.progress.answered + st.progress.remainingEstimate;
+  const pct = Math.round((st.progress.answered / Math.max(total, 1)) * 100);
+  const picked = new Set();
+  $('#app').innerHTML = `
+    <div class="row between" style="margin-top:8px">${st.canGoBack ? '<button class="btn sm ghost" id="back">← Back</button>' : '<span></span>'}<span class="small muted">Getting to know you</span></div>
+    <div class="bar"><i style="width:${pct}%"></i></div>
+    <h1 style="font-size:23px">${esc(q.text)}</h1>
+    ${q.type === 'multi' ? '<p class="small muted" style="margin-top:0">Pick all that apply</p>' : ''}
+    <div class="grow" style="margin-top:8px">
+      ${q.type === 'text' ? '<textarea id="txt" rows="4" maxlength="500" style="border-radius:14px;font-size:15px"></textarea>'
+        : q.options.map(o => `<button class="btn opt" data-v="${esc(o.value)}">${esc(o.label)}</button>`).join('')}
+    </div>
+    <div id="err"></div>
+    ${q.type !== 'single' ? '<button class="btn primary big-btn" id="next">Continue</button>' : ''}`;
+  const submit = async value => {
+    try { home(await call('POST', '/api/app/answer', { questionId: q.id, value })); }
+    catch (err) { $('#err').innerHTML = `<div class="errors small">${esc(err.message)}</div>`; }
+  };
+  document.querySelectorAll('.opt').forEach(b => b.onclick = () => {
+    if (q.type === 'single') return submit(b.dataset.v);
+    picked.has(b.dataset.v) ? picked.delete(b.dataset.v) : picked.add(b.dataset.v); b.classList.toggle('on');
+  });
+  $('#next')?.addEventListener('click', () => submit(q.type === 'text' ? $('#txt').value : [...picked]));
+  $('#back')?.addEventListener('click', async () => home(await call('POST', '/api/app/back')));
+}
+
+token ? home() : login();
+</script>
+</body>
+</html>

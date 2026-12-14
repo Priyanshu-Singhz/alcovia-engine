@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Alcovia Ops · Onboarding engine</title>
+  <link rel="stylesheet" href="/static/ui.css">
+  <link rel="stylesheet" href="/static/admin.css">
+</head>
+<body>
+  <div class="shell">
+    <aside class="side">
+      <a class="brandmark" href="#/pipeline"><span class="logo">A</span>Alcovia Ops</a>
+      <nav id="nav">
+        <a href="#/pipeline" data-view="pipeline">Pipeline</a>
+        <a href="#/attention" data-view="attention">Needs attention <span class="count" id="attn-count"></span></a>
+        <a href="#/outbox" data-view="outbox">Outbox</a>
+        <a href="#/config" data-view="config">Configuration</a>
+        <a href="#/questions" data-view="questions">Question flow</a>
+      </nav>
+      <div class="side-foot">
+        <div class="small muted">Try it as a user</div>
+        <a class="side-link" href="/pay" target="_blank">Paywall ↗</a>
+        <a class="side-link" href="/app" target="_blank">Student app ↗</a>
+        <div class="small faint" id="pay-mode"></div>
+      </div>
+    </aside>
+
+    <div class="main">
+      <header class="topbar">
+        <div class="clock">
+          <div>
+            <div class="clock-time" id="clock-time">—</div>
+            <div class="small muted" id="clock-sub">IST · virtual clock</div>
+          </div>
+          <span class="chip" id="window-chip"></span>
+        </div>
+        <div class="row wrap ff">
+          <span class="small muted">Fast-forward</span>
+          <button class="btn sm" data-ff='{"minutes":60}'>+1h</button>
+          <button class="btn sm" data-ff='{"minutes":240}'>+4h</button>
+          <button class="btn sm" data-ff='{"toIst":"20:00"}'>→ 8 PM</button>
+          <button class="btn sm" data-ff='{"toIst":"08:00"}'>→ 8 AM</button>
+          <button class="btn sm" data-ff='{"minutes":1440}'>+1 day</button>
+          <button class="btn sm primary" data-ff='{"to":"next-job"}' id="ff-next" title="Jump to the next scheduled event">Next event ⏭</button>
+        </div>
+      </header>
+      <section id="view"></section>
+    </div>
+  </div>
+
+  <div id="drawer" class="drawer hidden" aria-hidden="true">
+    <div class="drawer-scrim" data-close></div>
+    <div class="drawer-panel" role="dialog" aria-modal="true"><div id="drawer-body"></div></div>
+  </div>
+  <div id="modal" class="modal hidden"><div class="modal-scrim" data-close-modal></div><div class="modal-panel card" id="modal-body"></div></div>
+  <script type="module" src="/static/admin.js"></script>
+</body>
+</html>
