@@ -1,22 +1,15 @@
 # Alcovia: zero-touch onboarding & engagement engine
 
-**Run:** Node ≥ 23.6 (uses built-in TypeScript stripping + `node:sqlite`, no `npm install` needed)
-```bash
-cp .env.example .env     # optional: add Razorpay TEST keys; without them a mock gateway is used
-npm start                # http://localhost:4100/admin  ·  /pay  ·  /app
-npm test                 # 8 tests: quiet hours, idempotency, reminder ladder, fallback, crash recovery, decision model
-```
-**Demo path:** `/pay` → pay (Razorpay test or mock) → admin shows the student → use the clock bar (**→ 8 PM**, **+4h**, **Next event**) to watch reminders get held to 08:00 → open the form link from the Outbox → `/app`, log in with the OTP → answer the questions → Active.
-Test contacts: phone ending `000` = not on WhatsApp (falls back to SMS), `999` = invalid, `777` = flaky (retried), email containing `bounce` = hard bounce.
+**Run** (Node ≥ 22.13, no dependencies): `npm start` → `localhost:4100/admin` · `/pay` · `/app`. Run `npm test` for the test suite. Optional `.env` (see `.env.example`): Razorpay **test** keys (otherwise a mock gateway sends the same signed webhook), `ADMIN_PASSWORD`, `DEMO_MODE=0` for public hosting.
 
-**Architecture:** one Node process, SQLite as the single source of truth. A stage change, its outbox rows and its next jobs are written in **one transaction**; a durable job queue (dedupe keys, leases) delivers them. A virtual clock (persisted offset) drives fast-forward through the same code paths as production.
+**Demo:** pay on `/pay` → use the admin clock bar (**+4h**, **→ 8 AM**, **Next event**) to watch reminders held to 08:00 → open the form link from the Outbox → log in on `/app` with the OTP → answer the questions → Active. Test contacts: phone ending `000` has no WhatsApp (SMS fallback), `999` is invalid, `777` is flaky (retried); an email containing `bounce` hard-bounces.
 
-**Assumptions**
-- Send window 08:00–20:00 IST, end exclusive. Login OTPs are the only exception (user-initiated).
-- Reminders every 4h inside the window; **CRO call task after 3** (≈1 working day), **stop after 6** (≈2 days). More pings stop converting and hurt WhatsApp sender quality. All of this is configurable.
-- Parent: WhatsApp + email; WhatsApp falls back to SMS. CRO reminders go by email to keep WhatsApp for escalations. Known-dead contacts are skipped until an admin fixes them.
-- "Installed" = first successful OTP login from the app (a sideloaded APK has no install referrer). APK link clicks are tracked as a weaker "downloaded" signal.
-- Onboarding links: 32 random bytes, stored hashed, expire after 72h, single student, retired on submit. Each reminder carries a fresh link.
-- Duplicate enrolments (same parent phone + child name, different payment) are flagged for a human, not auto-merged.
-- Question flow is rule-based on purpose: conditions may only reference earlier questions, and changed answers prune dependent ones. Students are pinned to the flow version they started on.
-- v1 cuts: real providers (interfaces are in `providers.ts`), admin auth, multi-instance workers (`SKIP LOCKED` on Postgres), per-parent timezones.
+**Design:** one process, SQLite as the only source of truth. A stage change, its outbox messages and its next jobs are written in one transaction. A durable job queue (unique dedupe keys + leases) delivers them, so a restart resumes and never re-sends. Every trigger carries an idempotency key. Quiet hours are computed in IST from a fixed offset, so the server's timezone never matters. Fast-forward moves a persisted virtual clock through the same production code paths.
+
+**Assumptions & choices**
+- Send window 08:00–20:00 IST (20:00 exclusive). Only login OTPs bypass it, because the user asked for them.
+- Every 4h: **after 3 reminders the CRO gets a "call the parent" task; after 6 (~2 days) automation stops** and the CRO owns the student. More pings stop converting and hurt WhatsApp sender quality.
+- "Installed" = the first OTP login from the app (a sideloaded APK has no install signal). APK link clicks are logged as "downloaded".
+- Links: random, stored hashed, expire, single student. Opening an expired link automatically sends a fresh one.
+- Questions are **rule-based on purpose** (predictable and safe for minors). I'd use an LLM to turn free-text answers into a CRO/mentor brief and to draft nudge copy variants, always human-reviewed.
+- Out of v1: real providers, admin roles, per-parent quiet hours, multiple workers (Postgres `SKIP LOCKED`).

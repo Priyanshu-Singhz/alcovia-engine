@@ -126,3 +126,42 @@ test('restart safety: a job left running by a crash is recovered and not double-
   assert.equal(after.provider_message_id, 'em_original', 'provider idempotency returned the original message');
   assert.equal(q.get<{ n: number }>(`SELECT COUNT(*) n FROM provider_log WHERE idempotency_key = ?`, `notif:${n.id}`)!.n, 1);
 });
+
+test('expired form link: parent gets a fresh one automatically (once a day), old link still refused', async () => {
+  time.setNow(IST('2027-05-01T10:00:00'));
+  const { studentId } = pipeline.enterPipeline('trial', 'trial:expiry', { name: 'Expiry Test', parentName: 'E Parent', parentPhone: '9877777711', parentEmail: 'e@example.com' });
+  await jobs.advanceTo(IST('2027-05-01T10:01:00'));
+  const body = q.get<{ body: string }>(`SELECT body FROM notifications WHERE student_id = ? AND template = 'parent_onboarding_link' LIMIT 1`, studentId)!.body;
+  const token = body.match(/\/onboard\/([\w-]+)/)![1];
+  const { checkToken } = await import('../src/tokens.ts');
+  await jobs.advanceTo(IST('2027-05-05T10:00:00')); // > 72h later
+  assert.equal(checkToken(token, 'onboarding_form').ok, false);
+  const before = q.get<{ n: number }>(`SELECT COUNT(*) n FROM notifications WHERE student_id = ? AND dedupe_key LIKE '%expired_reissue%'`, studentId)!.n;
+  assert.equal(pipeline.reissueExpiredLink(studentId, 'onboarding_form'), true);
+  pipeline.reissueExpiredLink(studentId, 'onboarding_form'); // second visit the same day: no second message
+  const after = q.get<{ n: number }>(`SELECT COUNT(*) n FROM notifications WHERE student_id = ? AND dedupe_key LIKE '%expired_reissue%'`, studentId)!.n;
+  assert.equal(after - before, 2, 'one WhatsApp + one email, not doubled');
+});
+
+test('engagement: no nudge on activation day; student, then parent, then CRO; session alerts reach all three', async () => {
+  const engagement = await import('../src/engagement.ts');
+  time.setNow(IST('2027-06-01T18:00:00'));
+  const { studentId } = pipeline.enterPipeline('trial', 'trial:engage', { name: 'Engage Test', parentName: 'En Parent', parentPhone: '9877777722', parentEmail: 'en@example.com', studentPhone: '9877777733' });
+  q.run(`UPDATE students SET stage = 'APP_ONBOARDING' WHERE id = ?`, studentId);
+  pipeline.completeAppOnboarding(studentId);
+  const count = (tpl: string) => q.get<{ n: number }>(`SELECT COUNT(*) n FROM notifications WHERE student_id = ? AND template = ?`, studentId, tpl)!.n;
+  await jobs.advanceTo(IST('2027-06-01T19:30:00'));
+  assert.equal(count('student_log_nudge'), 0, 'grace on activation day');
+  await jobs.advanceTo(IST('2027-06-02T19:30:00'));
+  assert.equal(count('student_log_nudge'), 1);
+  assert.equal(count('parent_log_nudge'), 0);
+  await jobs.advanceTo(IST('2027-06-03T19:30:00'));
+  assert.equal(count('parent_log_nudge'), 1);
+  await jobs.advanceTo(IST('2027-06-04T19:30:00'));
+  assert.ok(q.get(`SELECT 1 FROM escalations WHERE student_id = ? AND kind = 'engagement'`, studentId), 'CRO escalation after 3 missed days');
+  engagement.createSession(studentId, 'Mentor 1:1', IST('2027-06-05T11:00:00'));
+  await jobs.advanceTo(IST('2027-06-05T12:00:00'));
+  const roles = (tpl: string) => q.all<{ r: string }>(`SELECT DISTINCT recipient_role r FROM notifications WHERE student_id = ? AND template = ? ORDER BY r`, studentId, tpl).map(x => x.r);
+  assert.deepEqual(roles('session_reminder'), ['cro', 'parent', 'student']);
+  assert.deepEqual(roles('session_missed'), ['cro', 'parent', 'student']);
+});

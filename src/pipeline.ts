@@ -7,7 +7,7 @@
 //   admin trial ─────┘
 import { q, tx, audit } from './db.ts';
 import { getConfig } from './config.ts';
-import { now, nextAllowedSendTime, HOUR } from './time.ts';
+import { now, nextAllowedSendTime, HOUR, istDate } from './time.ts';
 import { schedule, cancelPendingJobs, registerHandler, type Job } from './jobs.ts';
 import { enqueueNotification, type Recipient } from './notify.ts';
 import { issueToken, retireTokens, checkToken } from './tokens.ts';
@@ -214,6 +214,28 @@ export function completeAppOnboarding(studentId: number) {
   tx(() => {
     const s = getStudent(studentId)!;
     if (s.stage === 'APP_ONBOARDING') transition(s, 'ACTIVE', 'Finished in-app onboarding');
+  });
+}
+
+/**
+ * A parent opening an expired link shouldn't be a dead end: if the step is still pending we send a fresh
+ * link ourselves (once per day per stage, quiet hours respected) instead of asking them to chase us.
+ */
+export function reissueExpiredLink(studentId: number, purpose: 'onboarding_form' | 'apk_download'): boolean {
+  return tx(() => {
+    const s = getStudent(studentId);
+    if (!s || s.paused) return false;
+    if (purpose === 'onboarding_form' ? s.stage !== 'PARENT_FORM' : s.stage !== 'APP_INSTALL') return false;
+    const key = `s${s.id}:expired_reissue:${s.stage}:${istDate(now())}`;
+    const vars = studentVars(s.id);
+    if (purpose === 'onboarding_form') {
+      const link = `${BASE_URL()}/onboard/${issueToken(s.id, 'onboarding_form', getConfig().links.onboardingTtlHours)}`;
+      enqueueNotification({ studentId: s.id, template: 'parent_onboarding_link', vars: { ...vars, link }, recipients: [parentRecipient(s)], dedupeKey: key, guardStage: s.stage });
+    } else {
+      sendAppLink(s, key, 'app_download', vars);
+    }
+    audit('system', 'expired_link_reissued', s.id, { purpose }, now());
+    return true;
   });
 }
 

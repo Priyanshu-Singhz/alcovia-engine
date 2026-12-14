@@ -58,7 +58,8 @@ function login(msg = '') {
   $('#app').innerHTML = `
     <div class="grow"></div>
     ${params.get('from') === 'apk' ? '<div class="hint">📦 App installed from your download link. Now log in.</div>' : ''}
-    ${params.get('link') ? `<div class="errors small">That download link is ${esc(params.get('link'))}. Ask your CRO for a new one.</div>` : ''}
+    ${params.get('link') === 'expired-reissued' ? '<div class="hint">That download link had expired, so we\'ve sent you a fresh one on WhatsApp.</div>'
+      : params.get('link') ? `<div class="errors small">That download link is ${esc(params.get('link'))}. Please contact your Alcovia CRO.</div>` : ''}
     <h1>Welcome to<br>Alcovia</h1>
     <p class="muted">Log in with your mobile number.</p>
     <form id="f" class="stack"><input id="phone" inputmode="tel" placeholder="Mobile number" required style="height:50px;border-radius:14px;font-size:16px">
@@ -79,7 +80,8 @@ function otp(phone) {
     <button class="btn primary big-btn">Verify & log in</button><button type="button" class="btn ghost" id="back">Use a different number</button></form>`;
   $('#back').onclick = () => login();
   setTimeout(async () => {
-    const r = await fetch(`/api/app/dev/last-otp?phone=${encodeURIComponent(phone)}`).then(r => r.json());
+    const r = await fetch(`/api/app/dev/last-otp?phone=${encodeURIComponent(phone)}`).then(r => r.ok ? r.json() : { otp: null, off: true });
+    if (r.off) { $('#hint').remove(); return; }
     $('#hint').innerHTML = r.otp ? `Demo: your SMS says <b class="mono">${r.otp}</b> <button type="button" class="btn sm" id="fill">Fill</button>` : 'Demo: SMS not found in outbox yet';
     if (r.otp) $('#fill').onclick = () => { $('#code').value = r.otp; };
   }, 1200);

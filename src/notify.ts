@@ -106,7 +106,7 @@ registerHandler('deliver_notification', async ({ id }: { id: number }) => {
   if (!n.bypass_quiet_hours) {
     const allowed = nextAllowedSendTime(now(), cfg.sendWindow);
     if (allowed > now()) {
-      schedule('deliver_notification', { id }, allowed, `deliver:${id}:${n.attempts + 1}:deferred`, n.student_id, now());
+      schedule('deliver_notification', { id }, allowed, `deliver:${id}:${n.attempts + 1}:at${allowed}`, n.student_id, now());
       q.run(`UPDATE notifications SET scheduled_for=?, updated_at=? WHERE id=?`, allowed, now(), id);
       return 'deferred to send window';
     }

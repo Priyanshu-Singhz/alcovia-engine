@@ -4,10 +4,12 @@
   "private": true,
   "type": "module",
   "description": "Zero-touch student onboarding & engagement engine (Alcovia take-home)",
-  "engines": { "node": ">=23.6" },
+  "engines": {
+    "node": ">=22.13"
+  },
   "scripts": {
-    "start": "node --disable-warning=ExperimentalWarning src/server.ts",
-    "dev": "node --disable-warning=ExperimentalWarning --watch src/server.ts",
-    "test": "node --disable-warning=ExperimentalWarning --test test/*.test.ts"
+    "start": "node --experimental-strip-types --disable-warning=ExperimentalWarning src/server.ts",
+    "dev": "node --experimental-strip-types --disable-warning=ExperimentalWarning --watch src/server.ts",
+    "test": "node --experimental-strip-types --disable-warning=ExperimentalWarning --test test/*.test.ts"
   }
 }

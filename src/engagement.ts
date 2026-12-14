@@ -17,7 +17,7 @@ export function scheduleEngagementCheck(studentId: number) {
 export function missedDays(studentId: number, activeSince: number): number {
   let n = 0;
   for (let t = now(); t >= activeSince - DAY && n < 60; t -= DAY) {
-    if (istDate(t) < istDate(activeSince)) break;
+    if (istDate(t) <= istDate(activeSince)) break; // activation day is a grace day
     if (q.get('SELECT 1 FROM study_logs WHERE student_id = ? AND ist_date = ?', studentId, istDate(t))) break;
     n++;
   }
@@ -90,10 +90,13 @@ registerHandler('session_reminder', async ({ sessionId }: { sessionId: number })
   const ss = q.get<SessionRow>('SELECT * FROM sessions WHERE id = ?', sessionId);
   if (!ss || ss.status !== 'scheduled') return 'not pending';
   const s = getStudent(ss.student_id)!;
-  tx(() => enqueueNotification({
-    studentId: s.id, template: 'session_reminder', vars: { ...studentVars(s.id), sessionTitle: ss.title, sessionTime: fmtIST(ss.starts_at) },
-    recipients: [studentRecipient(s) ?? parentRecipient(s)], dedupeKey: `session:${ss.id}:reminder`, channels: ['whatsapp'],
-  }));
+  const vars = { ...studentVars(s.id), sessionTitle: ss.title, sessionTime: fmtIST(ss.starts_at) };
+  tx(() => {
+    const family = [studentRecipient(s), parentRecipient(s)].filter(Boolean) as NonNullable<ReturnType<typeof studentRecipient>>[];
+    enqueueNotification({ studentId: s.id, template: 'session_reminder', vars, recipients: family, dedupeKey: `session:${ss.id}:reminder`, channels: ['whatsapp'] });
+    const cro = croRecipient(s.id);
+    if (cro) enqueueNotification({ studentId: s.id, template: 'session_reminder', vars, recipients: [cro], dedupeKey: `session:${ss.id}:reminder`, channels: ['email'] });
+  });
   return 'reminded';
 });
 

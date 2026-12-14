@@ -16,11 +16,24 @@ const engagement = await import('./engagement.ts');
 const rp = await import('./razorpay.ts');
 const appAuth = await import('./app-auth.ts');
 const admin = await import('./admin.ts');
+const { checkToken } = await import('./tokens.ts');
 const { retryNotification } = await import('./notify.ts');
 const { resolveEscalation } = await import('./escalations.ts');
 const { getStudent, normalizePhone, normalizeEmail } = await import('./students.ts');
 
 const PORT = Number(process.env.PORT ?? 4100);
+// DEMO_MODE (default on) enables demo-only helpers: reading the OTP from the outbox, simulate/replay/seed/reset.
+// Set DEMO_MODE=0 for anything public. ADMIN_PASSWORD, when set, puts the admin behind HTTP basic auth.
+const DEMO = process.env.DEMO_MODE !== '0';
+const DEMO_ONLY = [/^\/api\/app\/dev\//, /\/simulate-form$/, /\/replay-webhook$/, /^\/api\/admin\/demo\//, /^\/api\/pay\/mock-complete$/];
+function adminAuthorized(req: http.IncomingMessage): boolean {
+  const pw = process.env.ADMIN_PASSWORD;
+  if (!pw) return true;
+  const [, b64 = ''] = (req.headers.authorization ?? '').split(' ');
+  const given = Buffer.from(Buffer.from(b64, 'base64').toString().split(':').slice(1).join(':'));
+  const want = Buffer.from(pw);
+  return given.length === want.length && crypto.timingSafeEqual(given, want);
+}
 const PUBLIC = path.resolve(import.meta.dirname, '../public');
 
 // ---- tiny router -------------------------------------------------------------------------
@@ -50,6 +63,10 @@ route('GET', '/onboard/:token', ({ res }) => page(res, 'form.html'));
 route('GET', '/app', ({ res }) => page(res, 'app.html'));
 route('GET', '/d/:token', ({ res, params }) => {
   const r = pipeline.recordApkDownload(params.token);
+  if (!r.ok && r.reason === 'expired') {
+    const tok = checkToken(params.token, 'apk_download');
+    if (!tok.ok && tok.studentId && pipeline.reissueExpiredLink(tok.studentId, 'apk_download')) r.reason = 'expired-reissued';
+  }
   // Real deployment: 302 to the signed APK URL on the CDN. Here: the app simulator.
   res.writeHead(302, { Location: r.ok ? '/app?from=apk' : `/app?link=${r.reason}` }); res.end();
 });
@@ -71,10 +88,15 @@ route('POST', '/api/pay/mock-complete', async ({ body }) => {
 route('POST', '/webhooks/razorpay', ({ raw, req }) => rp.handleWebhook(raw, req.headers['x-razorpay-signature'] as string | undefined));
 
 // ---- parent form -------------------------------------------------------------------------
-const { checkToken } = await import('./tokens.ts');
 route('GET', '/api/onboard/:token', ({ params }) => {
   const tok = checkToken(params.token, 'onboarding_form');
-  if (!tok.ok) throw httpError(tok.reason === 'expired' ? 410 : 404, tok.reason === 'expired' ? 'This link has expired. We\'ve let your CRO know; they will send a fresh one.' : 'This link is not valid.');
+  if (!tok.ok) {
+    if (tok.reason === 'expired' && tok.studentId) {
+      const sent = pipeline.reissueExpiredLink(tok.studentId, 'onboarding_form');
+      throw httpError(410, sent ? 'This link has expired. We\'ve sent a fresh one to your WhatsApp and email (between 8 AM and 8 PM).' : 'This link has expired. Please contact your Alcovia CRO.');
+    }
+    throw httpError(404, 'This link is not valid.');
+  }
   const s = getStudent(tok.studentId)!;
   const submitted = !!q.get('SELECT 1 FROM parent_forms WHERE student_id = ?', s.id);
   // Only what the parent needs to see: never ids, other students, or internal state.
@@ -250,6 +272,10 @@ const server = http.createServer(async (req, res) => {
       const data = await readFile(file).catch(() => { throw httpError(404, 'Not found'); });
       res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] ?? 'application/octet-stream' });
       return res.end(data);
+    }
+    if (!DEMO && DEMO_ONLY.some(re => re.test(url.pathname)) && !(url.pathname === '/api/pay/mock-complete' && rp.razorpayMode() === 'mock')) throw httpError(404, 'Not found');
+    if ((url.pathname === '/admin' || url.pathname.startsWith('/api/admin/')) && !adminAuthorized(req)) {
+      res.writeHead(401, { 'WWW-Authenticate': 'Basic realm="Alcovia Ops"' }); return res.end('Authentication required');
     }
     const r = routes.find(x => x.method === req.method && x.re.test(url.pathname));
     if (!r) throw httpError(404, 'Not found');
