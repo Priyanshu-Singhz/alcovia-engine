@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Alcovia app (simulator)</title>
+  <title>Alcovia</title>
   <link rel="stylesheet" href="/static/ui.css">
   <style>
     body { min-height: 100vh; display: grid; place-items: center; padding: 24px; background: radial-gradient(circle at 30% 20%, #fff 0, var(--bg) 60%); }
@@ -23,20 +23,18 @@
     .otp { letter-spacing: .5em; font-size: 22px; text-align: center; font-family: var(--mono); }
     .tile { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 14px 16px; margin-bottom: 10px; }
     .tile b { display: block; margin-bottom: 2px; }
+    .sms { position: absolute; top: 44px; left: 10px; right: 10px; z-index: 5; background: rgba(255,255,255,.96); backdrop-filter: blur(10px); border-radius: 18px; padding: 10px 14px; box-shadow: 0 8px 24px rgba(0,0,0,.16); font-size: 13px; cursor: pointer; transform: translateY(-160%); opacity: 0; visibility: hidden; transition: transform .35s cubic-bezier(.2,.9,.3,1.2), opacity .25s, visibility .35s; }
+    .sms.in { transform: none; opacity: 1; visibility: visible; }
+    .sms .from { display: flex; justify-content: space-between; font-size: 11.5px; color: var(--muted); margin-bottom: 2px; }
+    .linkbtn { background: none; border: 0; color: var(--muted); font: 13px var(--sans); cursor: pointer; text-decoration: underline; padding: 8px; }
     .hint { background: #fff8db; border: 1px solid #f1df9a; color: #6b5300; border-radius: 10px; padding: 8px 10px; font-size: 12px; }
   </style>
 </head>
 <body>
   <div class="layout">
-    <div class="side">
-      <span class="brandmark"><span class="logo">A</span>Student app</span>
-      <p class="muted">A browser stand-in for the Android app. Logging in here with an OTP is what the engine treats as <b>“installed & first login”</b>.</p>
-      <p class="small muted">Use the student's mobile number, or the parent's if no student number was given. The OTP arrives by SMS (it's in the admin outbox; the yellow hint reads it for you).</p>
-      <button class="btn sm" id="logout">Log out</button>
-    </div>
     <div class="phone"><div class="screen">
       <div class="status"><span id="clk">9:41</span><span>●●● ▮</span></div>
-      <div class="app" id="app"></div>
+      <div class="sms" id="sms" role="status"></div><div class="app" id="app"></div>
     </div></div>
   </div>
 <script type="module">
@@ -51,13 +49,13 @@ async function call(method, path, body) {
   return d;
 }
 const params = new URLSearchParams(location.search);
-$('#logout').onclick = () => { localStorage.removeItem('alc_app_token'); token = null; login(); };
+const logout = () => { localStorage.removeItem('alc_app_token'); token = null; login(); };
 setInterval(() => $('#clk').textContent = new Date().toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' }), 10000);
 
 function login(msg = '') {
   $('#app').innerHTML = `
     <div class="grow"></div>
-    ${params.get('from') === 'apk' ? '<div class="hint">📦 App installed from your download link. Now log in.</div>' : ''}
+
     ${params.get('link') === 'expired-reissued' ? '<div class="hint">That download link had expired, so we\'ve sent you a fresh one on WhatsApp.</div>'
       : params.get('link') ? `<div class="errors small">That download link is ${esc(params.get('link'))}. Please contact your Alcovia CRO.</div>` : ''}
     <h1>Welcome to<br>Alcovia</h1>
@@ -76,15 +74,19 @@ function login(msg = '') {
 function otp(phone) {
   $('#app').innerHTML = `<div class="grow"></div><h1>Enter the code</h1><p class="muted">Sent by SMS to ${esc(phone)}</p>
     <form id="f" class="stack"><input id="code" class="otp" maxlength="6" inputmode="numeric" autocomplete="one-time-code" required style="height:54px;border-radius:14px">
-    <div class="hint" id="hint">Demo: reading the SMS…</div><div id="err"></div>
+<div id="err"></div>
     <button class="btn primary big-btn">Verify & log in</button><button type="button" class="btn ghost" id="back">Use a different number</button></form>`;
   $('#back').onclick = () => login();
+  // The phone's SMS arriving (simulator only; reads the message from the outbox). Tap to autofill, like iOS/Android.
   setTimeout(async () => {
-    const r = await fetch(`/api/app/dev/last-otp?phone=${encodeURIComponent(phone)}`).then(r => r.ok ? r.json() : { otp: null, off: true });
-    if (r.off) { $('#hint').remove(); return; }
-    $('#hint').innerHTML = r.otp ? `Demo: your SMS says <b class="mono">${r.otp}</b> <button type="button" class="btn sm" id="fill">Fill</button>` : 'Demo: SMS not found in outbox yet';
-    if (r.otp) $('#fill').onclick = () => { $('#code').value = r.otp; };
-  }, 1200);
+    const r = await fetch(`/api/app/dev/last-otp?phone=${encodeURIComponent(phone)}`).then(r => r.ok ? r.json() : {}).catch(() => ({}));
+    if (!r.otp) return;
+    const sms = $('#sms');
+    sms.innerHTML = `<div class="from"><b>Messages · AD-ALCOVA</b><span>now</span></div>Your Alcovia login code is ${r.otp}. It expires in 10 minutes.`;
+    sms.classList.add('in');
+    sms.onclick = () => { $('#code').value = r.otp; sms.classList.remove('in'); };
+    setTimeout(() => sms.classList.remove('in'), 9000);
+  }, 1500);
   $('#f').onsubmit = async e => {
     e.preventDefault();
     try { const r = await call('POST', '/api/app/otp/verify', { phone, code: $('#code').value }); token = r.token; localStorage.setItem('alc_app_token', token); home(); }
@@ -103,7 +105,9 @@ async function home(st) {
       ${st.loggedToday ? '<span class="small muted">Nice. Keep the streak going tomorrow.</span>' : `<form id="log" class="row" style="margin-top:8px"><input name="minutes" type="number" min="5" max="600" value="45" style="width:80px"><span class="small muted">minutes</span><button class="btn sm primary" style="margin-left:auto">Log</button></form>`}
     </div>
     ${st.sessions.map(s => `<div class="tile"><b>${esc(s.title)}</b><span class="small muted">${esc(s.when)} · ${esc(s.status)}</span>${s.status === 'scheduled' ? `<button class="btn sm" data-join="${s.id}" style="margin-top:8px">Join session</button>` : ''}</div>`).join('')}
-    ${fmtCards}`;
+    ${fmtCards}
+    <div class="grow"></div><button class="linkbtn" id="lo">Log out</button>`;
+  $('#lo').onclick = logout;
   $('#log')?.addEventListener('submit', async e => { e.preventDefault(); home(await call('POST', '/api/app/log', { minutes: e.target.minutes.value })); });
   document.querySelectorAll('[data-join]').forEach(b => b.onclick = async () => home(await call('POST', `/api/app/sessions/${b.dataset.join}/join`)));
 }

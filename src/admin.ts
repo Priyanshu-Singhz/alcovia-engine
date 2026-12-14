@@ -51,7 +51,7 @@ export function overview() {
 export function needsAttention() {
   const cfg = getConfig();
   const t = now();
-  const items: { kind: string; id: string; studentId: number | null; studentName: string | null; title: string; detail: string; at: number; action?: string; refId?: number }[] = [];
+  const items: { kind: string; id: string; studentId: number | null; studentName: string | null; title: string; detail: string; at: number; action?: string; refId?: number; refKey?: string }[] = [];
   for (const n of q.all(`SELECT n.*, s.name sname FROM notifications n LEFT JOIN students s ON s.id = n.student_id
       WHERE n.status = 'failed' AND n.acknowledged = 0
         AND NOT EXISTS (SELECT 1 FROM notifications f WHERE f.id = n.fallback_id AND f.status = 'delivered') -- fallback worked: no action
@@ -59,6 +59,14 @@ export function needsAttention() {
     items.push({ kind: 'failed_send', id: `n${n.id}`, refId: n.id, studentId: n.student_id, studentName: n.sname,
       title: `${n.channel.toUpperCase()} to ${n.recipient_role} failed${n.fallback_id ? ' → fell back to SMS' : ''}`,
       detail: `${n.to_address}: ${n.error}`, at: n.updated_at, action: 'retry' });
+  }
+  // Failed payments with no later successful payment from the same parent: someone should help them finish.
+  for (const p of q.all(`SELECT * FROM payment_orders o WHERE o.status = 'failed' AND o.acknowledged = 0
+      AND NOT EXISTS (SELECT 1 FROM payment_orders x WHERE x.status = 'paid' AND json_extract(x.enrollment, '$.parentPhone') = json_extract(o.enrollment, '$.parentPhone') AND x.created_at >= o.created_at)`)) {
+    const e = JSON.parse(p.enrollment);
+    items.push({ kind: 'payment_failed', id: `p${p.order_id}`, refKey: p.order_id, studentId: null, studentName: null,
+      title: `Payment failed: ${e.name}`, detail: `${e.parentName} · ${e.parentPhone} · ${p.failure ?? 'failed'}${p.failed_attempts > 1 ? ` (${p.failed_attempts} attempts)` : ''}`,
+      at: p.failed_at ?? p.created_at, action: 'ack-payment' });
   }
   for (const e of q.all(`SELECT e.*, s.name sname FROM escalations e JOIN students s ON s.id = e.student_id WHERE e.resolved_at IS NULL ORDER BY e.created_at DESC`)) {
     items.push({ kind: 'escalation', id: `e${e.id}`, refId: e.id, studentId: e.student_id, studentName: e.sname,

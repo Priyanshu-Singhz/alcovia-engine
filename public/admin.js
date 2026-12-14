@@ -36,16 +36,17 @@ function renderClock(c, mode) {
   if (!c) return;
   $('#clock-time').textContent = new Date(c.now).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', weekday: 'short', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', hour12: true });
   const ahead = c.offsetMs > 60000 ? `${Math.round(c.offsetMs / 3600000 * 10) / 10}h ahead of real time` : 'real time';
-  $('#clock-sub').textContent = `IST · virtual clock · ${ahead}`;
+  $('#clock-sub').textContent = ahead;
   const mins = +new Date(c.now).toLocaleString('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', hour12: false }) * 60 + +new Date(c.now).toLocaleString('en-GB', { timeZone: 'Asia/Kolkata', minute: '2-digit' });
   const [sh, sm] = c.sendWindow.start.split(':').map(Number), [eh, em] = c.sendWindow.end.split(':').map(Number);
   const open = mins >= sh * 60 + sm && mins < eh * 60 + em;
   const chip = $('#window-chip');
   chip.className = 'chip ' + (open ? 'ok' : 'warn');
   chip.innerHTML = `<span class="dot"></span>${open ? `Sending window open until ${c.sendWindow.end}` : `Quiet hours · sends resume ${c.sendWindow.start}`}`;
-  $('#ff-next').title = c.nextJobIst ? `Next scheduled event: ${c.nextJobIst}` : 'Nothing scheduled';
+  $('#next-event').textContent = c.nextJobIst ? `Next scheduled: ${c.nextJobIst}` : 'Nothing scheduled';
   $('#ff-next').disabled = !c.nextJobAt;
-  if (mode) $('#pay-mode').textContent = mode === 'test' ? 'Payments: Razorpay test mode' : 'Payments: mock gateway (no Razorpay keys)';
+  if (mode) $('#pay-mode').textContent = mode === 'test' ? 'Payments: Razorpay test mode' : 'Payments: built-in test checkout (add Razorpay test keys to switch)';
+  $('#today').textContent = new Date(c.now).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', weekday: 'short', day: 'numeric', month: 'short' });
 }
 document.querySelectorAll('[data-ff]').forEach(b => b.addEventListener('click', async () => {
   b.disabled = true;
@@ -87,19 +88,12 @@ function viewPipeline() {
     <div class="view-head">
       <div><h1>Pipeline</h1><div class="muted">Every student from payment to active. Cards turn red when stuck longer than the configured threshold.</div></div>
       <div class="row wrap">
-        <button class="btn" id="seed">Add sample students</button>
-        <button class="btn" id="reset">Reset demo</button>
         <button class="btn accent" id="grant">+ Grant trial</button>
       </div>
     </div>
     <div class="metrics" id="metrics"></div>
     <div class="board" id="board"></div>`;
   $('#grant').onclick = grantTrialModal;
-  $('#seed').onclick = async () => { await api('/api/admin/demo/seed', { method: 'POST' }); toast('4 sample students added (with deliberately bad contacts)'); refresh(); };
-  $('#reset').onclick = async () => {
-    if (!confirm('Delete all students, messages and jobs, and reset the clock?')) return;
-    await api('/api/admin/demo/reset', { method: 'POST' }); toast('Demo data reset'); refresh();
-  };
   if (state.overview) drawPipeline();
   refresh();
 }
@@ -155,7 +149,6 @@ function grantTrialModal() {
         <label class="field"><span>Parent email</span><input name="parentEmail" type="email" required></label>
         <label class="field"><span>Student mobile (optional)</span><input name="studentPhone" inputmode="tel"></label>
       </div>
-      <div class="small faint">Test contacts: phone ending 000 = not on WhatsApp · 999 = invalid · 777 = flaky · email containing "bounce" = bounces</div>
       <div id="trial-err"></div>
       <div class="row" style="justify-content:flex-end"><button type="button" class="btn" data-close-modal>Cancel</button><button class="btn primary" id="trial-go">Grant trial & start onboarding</button></div>
     </form>`;
@@ -210,10 +203,10 @@ async function loadDrawer(silent) {
       <div class="row wrap" style="margin-top:12px">
         ${s.paused ? '<button class="btn sm primary" data-act="resume">Resume automation</button>' : '<button class="btn sm" data-act="pause">Pause automation</button>'}
         ${s.stage !== 'ACTIVE' ? `<button class="btn sm" data-act="resend">Resend ${s.stage === 'PARENT_FORM' ? 'form link' : 'app link'}</button>` : '<button class="btn sm" data-act="session">Schedule mentor session (in 2h)</button>'}
-        ${s.stage === 'PARENT_FORM' ? '<button class="btn sm" data-act="simulate-form" title="Same as the parent opening the link and submitting">Simulate parent submitting form</button>' : ''}
+        ${s.stage === 'PARENT_FORM' ? '<button class="btn sm demo-only" data-act="simulate-form" title="Same as the parent opening the link and submitting">Demo: parent submits form</button>' : ''}
         ${s.stage === 'APP_INSTALL' || s.stage === 'APP_ONBOARDING' || s.stage === 'ACTIVE' ? '<a class="btn sm" href="/app" target="_blank">Open student app ↗</a>' : ''}
         <button class="btn sm" data-act="contacts">Edit contacts</button>
-        ${isPaid ? '<button class="btn sm" data-act="replay" title="Send the signed payment webhook again">Replay payment webhook</button>' : ''}
+        ${isPaid ? '<button class="btn sm demo-only" data-act="replay" title="Send the signed payment webhook again">Demo: replay webhook</button>' : ''}
       </div>
       <div class="tabs">${['timeline', 'messages', 'upcoming', 'profile'].map(t => `<button class="${state.drawerTab === t ? 'on' : ''}" data-tab="${t}">${({ timeline: 'Timeline', messages: `Messages (${d.notifications.length})`, upcoming: `Scheduled (${d.upcoming.length})`, profile: 'Profile & answers' })[t]}</button>`).join('')}</div>
     </div>
@@ -304,18 +297,19 @@ function drawerTab(d) {
 
 // ---- needs attention -----------------------------------------------------------------------
 async function viewAttention(silent) {
-  if (!silent) $('#view').innerHTML = `<div class="view-head"><div><h1>Needs attention</h1><div class="muted">Failed sends, CRO tasks, stuck students and bad contact details. If it's not here, it's handled.</div></div></div><div id="attn" class="list"><div class="muted">Loading…</div></div>`;
+  if (!silent) $('#view').innerHTML = `<div class="view-head"><div><h1>Needs attention</h1><div class="muted">Failed payments and messages, CRO tasks, stuck students and bad contact details. If it's not here, it's handled.</div></div></div><div id="attn" class="list"><div class="muted">Loading…</div></div>`;
   const items = await api('/api/admin/attention');
   if (!$('#attn')) return;
-  const ICON = { failed_send: ['bad', '✉︎'], escalation: ['warn', '☎︎'], stuck: ['warn', '⏳'], contact: ['bad', '⚠︎'], job_failed: ['bad', '⚙︎'] };
+  const ICON = { payment_failed: ['bad', '₹'], failed_send: ['bad', '✉︎'], escalation: ['warn', '☎︎'], stuck: ['warn', '⏳'], contact: ['bad', '⚠︎'], job_failed: ['bad', '⚙︎'] };
   $('#attn').innerHTML = items.length ? items.map(i => {
     const [c, ic] = ICON[i.kind] ?? ['', '•'];
     return `<div class="card attn"><div class="ico ${c}">${ic}</div>
       <div><div style="font-weight:600">${esc(i.title)}${i.studentName ? ` · <a href="#" data-student="${i.studentId}">${esc(i.studentName)}</a>` : ''}</div><div class="small muted">${esc(i.detail)}</div><div class="small faint">${fmt(i.at)}</div></div>
-      <div class="row">${i.action === 'retry' ? `<button class="btn sm" data-retry-n="${i.refId}">Retry</button><button class="btn sm ghost" data-ack="${i.refId}">Dismiss</button>` : ''}${i.action === 'resolve' ? `<button class="btn sm" data-resolve="${i.refId}">Mark resolved</button>` : ''}</div></div>`;
+      <div class="row">${i.action === 'retry' ? `<button class="btn sm" data-retry-n="${i.refId}">Retry</button><button class="btn sm ghost" data-ack="${i.refId}">Dismiss</button>` : ''}${i.action === 'resolve' ? `<button class="btn sm" data-resolve="${i.refId}">Mark resolved</button>` : ''}${i.action === 'ack-payment' ? `<button class="btn sm" data-ack-pay="${esc(i.refKey)}">Mark followed up</button>` : ''}</div></div>`;
   }).join('') : '<div class="card empty"><div class="big">All clear</div>Nothing needs a human right now.</div>';
   document.querySelectorAll('[data-student]').forEach(a => a.onclick = e => { e.preventDefault(); openDrawer(+a.dataset.student); });
   document.querySelectorAll('[data-retry-n]').forEach(b => b.onclick = async () => { await api(`/api/admin/notifications/${b.dataset.retryN}/retry`, { method: 'POST' }); toast('Retry scheduled'); viewAttention(true); refresh(); });
+  document.querySelectorAll('[data-ack-pay]').forEach(b => b.onclick = async () => { await api(`/api/admin/payments/${encodeURIComponent(b.dataset.ackPay)}/ack`, { method: 'POST' }); viewAttention(true); refresh(); });
   document.querySelectorAll('[data-ack]').forEach(b => b.onclick = async () => { await api(`/api/admin/notifications/${b.dataset.ack}/ack`, { method: 'POST' }); viewAttention(true); refresh(); });
   document.querySelectorAll('[data-resolve]').forEach(b => b.onclick = async () => {
     const resolution = prompt('What was done? (kept in the audit trail)', 'Called parent');
@@ -326,7 +320,7 @@ async function viewAttention(silent) {
 
 // ---- outbox --------------------------------------------------------------------------------
 async function viewOutbox() {
-  $('#view').innerHTML = `<div class="view-head"><div><h1>Outbox</h1><div class="muted">Everything the system has sent or will send. Channels are mocked; this is exactly what would go out.</div></div>
+  $('#view').innerHTML = `<div class="view-head"><div><h1>Messages</h1><div class="muted">Every WhatsApp, SMS and email sent or scheduled, with delivery status.</div></div>
     <div class="row"><select id="f-status" style="width:150px"><option value="">All statuses</option>${Object.entries(STATUS).map(([k, [, l]]) => `<option value="${k}">${l}</option>`).join('')}</select>
     <select id="f-channel" style="width:140px"><option value="">All channels</option><option value="whatsapp">WhatsApp</option><option value="sms">SMS</option><option value="email">Email</option></select></div></div>
     <div class="card tbl-wrap"><table class="tbl msgs"><colgroup><col class="c-when"><col class="c-student"><col class="c-to"><col><col class="c-status"></colgroup><thead><tr><th>Send time (IST)</th><th>Student</th><th>To</th><th>Message</th><th>Status</th></tr></thead><tbody id="ob"></tbody></table></div>`;
@@ -353,14 +347,14 @@ async function viewConfig() {
   const n = (path, label, hint = '', step = 1) => `<label class="field"><span>${label}</span><input type="number" step="${step}" data-path="${path}" value="${esc(get(c, path))}">${hint ? `<span class="small faint">${hint}</span>` : ''}</label>`;
   const t = (path, label, hint = '') => `<label class="field"><span>${label}</span><input data-path="${path}" value="${esc(get(c, path))}" placeholder="HH:MM">${hint ? `<span class="small faint">${hint}</span>` : ''}</label>`;
   $('#view').innerHTML = `
-    <div class="view-head"><div><h1>Configuration</h1><div class="muted">Changes apply to the next decision the engine makes. No deploy needed.</div></div></div>
+    <div class="view-head"><div><h1>Settings</h1><div class="muted">Changes apply to the next decision the engine makes. No deploy needed.</div></div></div>
     <div class="card" id="cfg">
       <div class="cfg-sec"><h3>Quiet hours</h3><p class="muted">Messages only go out inside this window (IST). Anything due outside it waits for the window to open; it is never skipped. Login OTPs are the only exception.</p>
         <div class="grid3">${t('sendWindow.start', 'Sending starts')}${t('sendWindow.end', 'Sending stops')}</div></div>
       <div class="cfg-sec"><h3>Reminders</h3><p class="muted">Used while waiting on the parent form, app install / first login, and in-app onboarding.</p>
         <div class="grid3">${n('reminders.intervalHours', 'Interval (hours)', '', 0.25)}${n('reminders.escalateAfter', 'Escalate to CRO after', 'Opens a "call the parent" task')}${n('reminders.maxReminders', 'Stop after', 'Then the CRO owns follow-up')}</div></div>
       <div class="cfg-sec"><h3>Delivery & retries</h3><p class="muted">Transient failures retry with backoff; permanent ones fall back WhatsApp → SMS and show in Needs attention.</p>
-        <div class="grid3">${n('retries.maxAttempts', 'Attempts per message')}<label class="field"><span>Backoff (minutes, comma separated)</span><input data-path="retries.backoffMinutes" data-list value="${esc(c.retries.backoffMinutes.join(', '))}"></label>${n('simulation.transientFailurePercent', 'Simulated failure rate (%)', 'Demo only: random provider errors')}</div></div>
+        <div class="grid3">${n('retries.maxAttempts', 'Attempts per message')}<label class="field"><span>Backoff (minutes, comma separated)</span><input data-path="retries.backoffMinutes" data-list value="${esc(c.retries.backoffMinutes.join(', '))}"></label><div class="demo-only">${n('simulation.transientFailurePercent', 'Simulated failure rate (%)', 'Demo only: random provider errors')}</div></div></div>
       <div class="cfg-sec"><h3>Links & stuck threshold</h3>
         <div class="grid3">${n('links.onboardingTtlHours', 'Form link expires after (h)')}${n('links.apkTtlHours', 'App link expires after (h)')}${n('stuckAfterHours', 'Flag as stuck after (h)')}</div></div>
       <div class="cfg-sec"><h3>Engagement (after onboarding)</h3>
@@ -400,7 +394,7 @@ async function viewQuestions() {
   const data = await api('/api/admin/questions');
   let sim = {};
   $('#view').innerHTML = `
-    <div class="view-head"><div><h1>Question flow</h1><div class="muted">Version ${data.version}. Edit, test in the preview, then publish. Students who already started keep the version they started on.</div></div></div>
+    <div class="view-head"><div><h1>Onboarding questions</h1><div class="muted">Version ${data.version}. Edit, test in the preview, then publish. Students who already started keep the version they started on.</div></div></div>
     <div class="qgrid">
       <div class="card">
         <div class="pad row between"><h3>Flow definition</h3><span class="small faint">A question's <code>when</code> may only use answers to earlier questions</span></div>
@@ -454,6 +448,23 @@ async function viewQuestions() {
   };
   outline(data.tree); runSim();
 }
+
+// ---- demo tools ----------------------------------------------------------------------------
+const panel = $('#demo-panel'), fab = $('#demo-fab');
+function setPanel(open) { panel.classList.toggle('hidden', !open); fab.setAttribute('aria-expanded', String(open)); localStorage.setItem('alc_demo_panel', open ? '1' : ''); }
+fab.onclick = () => setPanel(panel.classList.contains('hidden'));
+$('#demo-close').onclick = () => setPanel(false);
+document.addEventListener('keydown', e => { if (e.key.toLowerCase() === 'd' && !e.target.closest('input, textarea, select') && !e.metaKey && !e.ctrlKey) setPanel(panel.classList.contains('hidden')); });
+setPanel(!!localStorage.getItem('alc_demo_panel'));
+const demoBox = $('#demo-actions');
+demoBox.checked = !!localStorage.getItem('alc_demo_actions');
+document.body.classList.toggle('demo', demoBox.checked);
+demoBox.onchange = () => { localStorage.setItem('alc_demo_actions', demoBox.checked ? '1' : ''); document.body.classList.toggle('demo', demoBox.checked); };
+$('#seed').onclick = async () => { await api('/api/admin/demo/seed', { method: 'POST' }); toast('Sample students added'); refresh(); };
+$('#reset').onclick = async () => {
+  if (!confirm('Delete all students, messages and jobs, and reset the clock to now?')) return;
+  await api('/api/admin/demo/reset', { method: 'POST' }); toast('Everything reset'); refresh();
+};
 
 route();
 refresh();

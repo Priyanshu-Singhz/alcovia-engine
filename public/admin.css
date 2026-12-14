@@ -90,3 +90,20 @@
 .tbl.msgs { table-layout: fixed; }
 .tbl.msgs col.c-when { width: 118px; } .tbl.msgs col.c-to { width: 170px; } .tbl.msgs col.c-status { width: 150px; } .tbl.msgs col.c-student { width: 120px; }
 .msg-body, .tbl.msgs td { overflow-wrap: anywhere; }
+
+/* ---- product chrome ---- */
+.me { display: flex; align-items: center; gap: 10px; padding-top: 12px; border-top: 1px solid var(--line); }
+.avatar { width: 32px; height: 32px; border-radius: 50%; background: var(--brand); color: var(--accent); display: grid; place-items: center; font-size: 12px; font-weight: 600; }
+#view { padding-top: 28px; }
+
+/* ---- demo tools (hidden by default) ---- */
+.demo-fab { position: fixed; right: 18px; bottom: 18px; z-index: 20; height: 32px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--line-strong);
+  background: var(--surface); color: var(--muted); font: 500 12px var(--sans); cursor: pointer; box-shadow: var(--shadow); opacity: .75; }
+.demo-fab:hover, .demo-fab[aria-expanded="true"] { opacity: 1; color: var(--ink); }
+.demo-panel { position: fixed; right: 18px; bottom: 60px; z-index: 25; width: 330px; max-height: calc(100vh - 90px); overflow: auto; padding: 14px 16px; box-shadow: var(--shadow-lg); }
+.demo-sec { padding-top: 12px; margin-top: 12px; border-top: 1px solid var(--line); }
+.demo-label { font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--faint); margin-bottom: 6px; }
+.demo-panel .ff { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 6px; }
+.demo-panel .clock-time { font-size: 18px; }
+body:not(.demo) .demo-only { display: none !important; }
+.demo-only { border-style: dashed !important; }

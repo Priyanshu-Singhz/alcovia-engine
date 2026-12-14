@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Alcovia Ops · Onboarding engine</title>
+  <title>Alcovia Ops · Onboarding</title>
   <link rel="stylesheet" href="/static/ui.css">
   <link rel="stylesheet" href="/static/admin.css">
 </head>
@@ -14,40 +14,54 @@
       <nav id="nav">
         <a href="#/pipeline" data-view="pipeline">Pipeline</a>
         <a href="#/attention" data-view="attention">Needs attention <span class="count" id="attn-count"></span></a>
-        <a href="#/outbox" data-view="outbox">Outbox</a>
-        <a href="#/config" data-view="config">Configuration</a>
-        <a href="#/questions" data-view="questions">Question flow</a>
+        <a href="#/outbox" data-view="outbox">Messages</a>
+        <a href="#/config" data-view="config">Settings</a>
+        <a href="#/questions" data-view="questions">Onboarding questions</a>
       </nav>
       <div class="side-foot">
-        <div class="small muted">Try it as a user</div>
-        <a class="side-link" href="/pay" target="_blank">Paywall ↗</a>
-        <a class="side-link" href="/app" target="_blank">Student app ↗</a>
-        <div class="small faint" id="pay-mode"></div>
+        <div class="me"><span class="avatar">OP</span><div><div style="font-weight:500">Ops team</div><div class="small muted" id="today"></div></div></div>
       </div>
     </aside>
 
-    <div class="main">
-      <header class="topbar">
-        <div class="clock">
-          <div>
-            <div class="clock-time" id="clock-time">—</div>
-            <div class="small muted" id="clock-sub">IST · virtual clock</div>
-          </div>
-          <span class="chip" id="window-chip"></span>
-        </div>
-        <div class="row wrap ff">
-          <span class="small muted">Fast-forward</span>
-          <button class="btn sm" data-ff='{"minutes":60}'>+1h</button>
-          <button class="btn sm" data-ff='{"minutes":240}'>+4h</button>
-          <button class="btn sm" data-ff='{"toIst":"20:00"}'>→ 8 PM</button>
-          <button class="btn sm" data-ff='{"toIst":"08:00"}'>→ 8 AM</button>
-          <button class="btn sm" data-ff='{"minutes":1440}'>+1 day</button>
-          <button class="btn sm primary" data-ff='{"to":"next-job"}' id="ff-next" title="Jump to the next scheduled event">Next event ⏭</button>
-        </div>
-      </header>
-      <section id="view"></section>
-    </div>
+    <main class="main"><section id="view"></section></main>
   </div>
+
+  <!-- Demo tools: everything a reviewer needs to exercise the engine, kept out of the product UI. -->
+  <button class="demo-fab" id="demo-fab" aria-expanded="false" aria-controls="demo-panel" title="Demo tools (D)">Demo tools</button>
+  <aside class="demo-panel card hidden" id="demo-panel" aria-label="Demo tools">
+    <div class="row between"><b>Demo tools</b><button class="btn sm ghost" id="demo-close" aria-label="Close">✕</button></div>
+    <div class="demo-sec">
+      <div class="demo-label">Clock (IST)</div>
+      <div class="clock-time" id="clock-time">—</div>
+      <div class="small muted" id="clock-sub"></div>
+      <span class="chip" id="window-chip" style="margin-top:6px"></span>
+      <div class="ff">
+        <button class="btn sm" data-ff='{"minutes":60}'>+1h</button>
+        <button class="btn sm" data-ff='{"minutes":240}'>+4h</button>
+        <button class="btn sm" data-ff='{"minutes":1440}'>+1 day</button>
+        <button class="btn sm" data-ff='{"toIst":"20:00"}'>→ 8 PM</button>
+        <button class="btn sm" data-ff='{"toIst":"08:00"}'>→ 8 AM</button>
+        <button class="btn sm primary" data-ff='{"to":"next-job"}' id="ff-next">Next event</button>
+      </div>
+      <div class="small faint" id="next-event"></div>
+    </div>
+    <div class="demo-sec">
+      <div class="demo-label">Try it as a user</div>
+      <div class="row wrap"><a class="btn sm" href="/pay" target="_blank">Enrolment page ↗</a><a class="btn sm" href="/app" target="_blank">Student app ↗</a></div>
+      <div class="small faint" id="pay-mode" style="margin-top:6px"></div>
+    </div>
+    <div class="demo-sec">
+      <div class="demo-label">Data</div>
+      <div class="row wrap"><button class="btn sm" id="seed">Add sample students</button><button class="btn sm danger" id="reset">Reset everything</button></div>
+      <label class="row small" style="margin-top:10px"><input type="checkbox" id="demo-actions"> Show demo actions on students</label>
+    </div>
+    <div class="demo-sec small muted">
+      <div class="demo-label">Test inputs</div>
+      Phone ending <code>000</code>: not on WhatsApp · <code>999</code>: invalid · <code>777</code>: flaky<br>
+      Email containing <code>bounce</code>: hard bounce<br>
+      Card <code>4000 0000 0000 0002</code> or UPI <code>failure@upi</code>: payment declined
+    </div>
+  </aside>
 
   <div id="drawer" class="drawer hidden" aria-hidden="true">
     <div class="drawer-scrim" data-close></div>

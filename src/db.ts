@@ -140,6 +140,11 @@ CREATE TABLE IF NOT EXISTS audit_log (
 );
 `);
 
+// Additive migrations for databases created by an earlier version.
+for (const col of ['failure TEXT', 'failed_at INTEGER', 'failed_attempts INTEGER NOT NULL DEFAULT 0', 'acknowledged INTEGER NOT NULL DEFAULT 0']) {
+  try { db.exec(`ALTER TABLE payment_orders ADD COLUMN ${col}`); } catch { /* already there */ }
+}
+
 /** Run fn inside one IMMEDIATE transaction. Synchronous on purpose: no await can interleave. */
 export function tx<T>(fn: () => T): T {
   db.exec('BEGIN IMMEDIATE');

@@ -59,15 +59,26 @@ export function handleWebhook(rawBody: string, signature: string | undefined) {
   if (!signature || !safeEqual(expected, signature)) throw Object.assign(new Error('Invalid webhook signature'), { status: 401 });
   const evt = JSON.parse(rawBody);
   const payment = evt?.payload?.payment?.entity;
+  if (evt?.event === 'payment.failed' && payment?.order_id) {
+    recordPaymentFailure(payment.order_id, payment.error_description ?? 'Payment failed');
+    return { failed: true };
+  }
   if (!['payment.captured', 'order.paid'].includes(evt?.event) || !payment?.order_id) return { ignored: evt?.event ?? 'unknown' };
   return startFromOrder(payment.order_id, payment.id, 'webhook');
 }
 
+/** A failed attempt never starts onboarding; it is recorded so ops can help the parent finish paying. */
+export function recordPaymentFailure(orderId: string, reason: string) {
+  q.run(`UPDATE payment_orders SET status = CASE WHEN status = 'paid' THEN status ELSE 'failed' END,
+    failure = ?, failed_at = ?, failed_attempts = failed_attempts + 1, acknowledged = 0 WHERE order_id = ?`, String(reason).slice(0, 200), now(), orderId);
+}
+
 /** Builds a correctly signed webhook body. Used by the mock checkout and the admin "replay webhook" button. */
-export function buildSignedWebhook(orderId: string, paymentId: string) {
+export function buildSignedWebhook(orderId: string, paymentId: string, failure?: string) {
   const body = JSON.stringify({
-    entity: 'event', event: 'payment.captured', created_at: Math.floor(now() / 1000),
-    payload: { payment: { entity: { id: paymentId, order_id: orderId, amount: PRICE_PAISE, currency: 'INR', status: 'captured' } } },
+    entity: 'event', event: failure ? 'payment.failed' : 'payment.captured', created_at: Math.floor(now() / 1000),
+    payload: { payment: { entity: { id: paymentId, order_id: orderId, amount: PRICE_PAISE, currency: 'INR',
+      status: failure ? 'failed' : 'captured', ...(failure ? { error_description: failure } : {}) } } },
   });
   return { body, signature: hmac(webhookSecret(), body) };
 }

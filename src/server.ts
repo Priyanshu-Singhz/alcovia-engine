@@ -75,11 +75,24 @@ route('GET', '/d/:token', ({ res, params }) => {
 route('GET', '/api/pay/config', () => ({ mode: rp.razorpayMode(), amount: rp.PRICE_PAISE, currency: 'INR' }));
 route('POST', '/api/pay/order', ({ body }) => rp.createOrder(body));
 route('POST', '/api/pay/verify', ({ body }) => rp.verifyCheckout(body));
+// Razorpay Checkout's client-side payment.failed (the signed webhook is the authoritative copy).
+route('POST', '/api/pay/failed', ({ body }) => {
+  if (!q.get(`SELECT 1 FROM payment_orders WHERE order_id = ?`, String(body.orderId))) throw httpError(404, 'Unknown order');
+  rp.recordPaymentFailure(String(body.orderId), String(body.reason ?? 'Payment failed'));
+  return { ok: true };
+});
 route('POST', '/api/pay/mock-complete', async ({ body }) => {
-  // Mock gateway: emits the same signed webhook Razorpay would, through the same handler. Sent twice on
-  // purpose to show a duplicate delivery is absorbed.
+  // Built-in test checkout (used when no Razorpay keys are set): emits the same signed webhook Razorpay would,
+  // through the same handler. Success is delivered twice on purpose: duplicate deliveries must be absorbed.
   const order = q.get<{ mode: string }>('SELECT mode FROM payment_orders WHERE order_id = ?', String(body.orderId));
-  if (!order || order.mode !== 'mock') throw httpError(400, 'Not a mock order');
+  if (!order || order.mode !== 'mock') throw httpError(400, 'Not a test order');
+  const card = String(body.card ?? '').replace(/\D/g, ''), vpa = String(body.vpa ?? '').trim().toLowerCase();
+  if (card.endsWith('0002') || vpa === 'failure@upi') {
+    const reason = card ? 'Your bank declined this card.' : 'The UPI payment was declined.';
+    const f = rp.buildSignedWebhook(body.orderId, rp.mockPaymentId(), reason);
+    rp.handleWebhook(f.body, f.signature);
+    throw httpError(402, reason);
+  }
   const { body: wb, signature } = rp.buildSignedWebhook(body.orderId, rp.mockPaymentId());
   const first = rp.handleWebhook(wb, signature);
   const second = rp.handleWebhook(wb, signature);
@@ -209,6 +222,7 @@ route('POST', '/api/admin/students/:id/simulate-form', ({ params }) => {
   return pipeline.submitParentForm(token, { school: 'Demo Public School', city: 'Gurugram', consent: true, language: 'English' });
 });
 route('POST', '/api/admin/notifications/:id/retry', ({ params }) => ({ ok: retryNotification(Number(params.id)) }));
+route('POST', '/api/admin/payments/:orderId/ack', ({ params }) => { q.run('UPDATE payment_orders SET acknowledged = 1 WHERE order_id = ?', params.orderId); return { ok: true }; });
 route('POST', '/api/admin/notifications/:id/ack', ({ params }) => { q.run('UPDATE notifications SET acknowledged = 1 WHERE id = ?', Number(params.id)); return { ok: true }; });
 route('POST', '/api/admin/escalations/:id/resolve', ({ params, body }) => { resolveEscalation(Number(params.id), String(body.resolution ?? 'Resolved')); audit('admin', 'escalation_resolved', null, { id: params.id }, now()); return { ok: true }; });
 route('GET', '/api/admin/outbox', ({ url }) => admin.outbox({ status: url.searchParams.get('status') || undefined, channel: url.searchParams.get('channel') || undefined }));

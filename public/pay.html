@@ -29,12 +29,20 @@
     .steps { text-align: left; margin: 18px 0 0; padding: 0; list-style: none; counter-reset: s; }
     .steps li { counter-increment: s; position: relative; padding: 0 0 12px 34px; }
     .steps li::before { content: counter(s); position: absolute; left: 0; top: 0; width: 22px; height: 22px; border-radius: 50%; background: var(--ink); color: #fff; font-size: 12px; display: grid; place-items: center; }
-    /* mock gateway sheet */
-    .sheet-bg { position: fixed; inset: 0; background: rgba(23,20,15,.5); display: grid; place-items: center; z-index: 50; }
-    .sheet { width: min(380px, 92vw); background: #fff; border-radius: 14px; overflow: hidden; box-shadow: var(--shadow-lg); }
-    .sheet-head { background: #1d2433; color: #fff; padding: 16px 18px; }
-    .sheet-body { padding: 18px; }
-    .testcard { border: 1px dashed var(--line-strong); border-radius: 10px; padding: 12px; font-family: var(--mono); font-size: 13px; background: var(--surface-2); }
+    /* built-in checkout sheet (used when no Razorpay keys are configured) */
+    .sheet-bg { position: fixed; inset: 0; background: rgba(23,20,15,.5); display: grid; place-items: center; z-index: 50; padding: 16px; }
+    .sheet { width: min(400px, 100%); background: #fff; border-radius: 16px; overflow: hidden; box-shadow: var(--shadow-lg); }
+    .sheet-head { display: flex; justify-content: space-between; align-items: center; padding: 16px 18px; border-bottom: 1px solid var(--line); }
+    .sheet-head .amt { font: 600 22px var(--serif); }
+    .sheet-body { padding: 16px 18px 18px; }
+    .methods { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; background: var(--idle-bg); padding: 4px; border-radius: 10px; margin-bottom: 14px; }
+    .methods button { height: 34px; border: 0; border-radius: 8px; background: transparent; font: 500 13px var(--sans); cursor: pointer; color: var(--muted); }
+    .methods button.on { background: #fff; color: var(--ink); box-shadow: var(--shadow); }
+    .test-tag { font-size: 10.5px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--warn); background: var(--warn-bg); padding: 2px 6px; border-radius: 5px; }
+    .spinner { width: 34px; height: 34px; border: 3px solid var(--line); border-top-color: var(--brand); border-radius: 50%; animation: spin .8s linear infinite; margin: 26px auto 12px; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .fail { display: grid; grid-template-columns: 22px 1fr; gap: 10px; background: var(--bad-bg); color: #7a1d14; border-radius: 10px; padding: 12px 14px; font-size: 13.5px; }
+    .fail b { display: block; color: var(--bad); }
   </style>
   <script src="https://checkout.razorpay.com/v1/checkout.js" async></script>
 </head>
@@ -42,7 +50,6 @@
   <div class="wrap">
     <div class="top">
       <span class="brandmark"><span class="logo">A</span>alcovia</span>
-      <span class="chip" id="mode-chip">…</span>
     </div>
     <div class="hero">
       <div>
@@ -83,61 +90,90 @@
 const $ = s => document.querySelector(s);
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const post = async (u, b) => { const r = await fetch(u, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) }); const d = await r.json(); if (!r.ok) throw new Error(d.error); return d; };
+const rupees = p => '₹' + (p / 100).toLocaleString('en-IN');
 const cfg = await (await fetch('/api/pay/config')).json();
-$('#mode-chip').className = 'chip ' + (cfg.mode === 'test' ? 'info' : 'warn');
-$('#mode-chip').innerHTML = `<span class="dot"></span>${cfg.mode === 'test' ? 'Razorpay test mode · no real money' : 'Demo gateway · no real money'}`;
-$('#secure-txt').textContent = cfg.mode === 'test' ? 'Payments by Razorpay (test mode)' : 'Demo checkout (add Razorpay test keys to use Razorpay)';
+$('#secure-txt').textContent = cfg.mode === 'test' ? 'Secured by Razorpay · UPI, cards & netbanking' : 'Secure payment · UPI & cards';
 
-let busy = false;
+let busy = false, order = null;
 $('#f').onsubmit = async e => {
   e.preventDefault();
   if (busy) return; // a double click never creates two orders
-  busy = true; $('#go').disabled = true; $('#err').innerHTML = '';
+  busy = true; $('#go').disabled = true; $('#go').textContent = 'Opening secure checkout…'; $('#err').innerHTML = '';
   try {
-    const order = await post('/api/pay/order', Object.fromEntries(new FormData(e.target)));
-    if (order.mode === 'test') openRazorpay(order); else openMock(order);
-  } catch (err) { fail(err.message); }
+    order = await post('/api/pay/order', Object.fromEntries(new FormData(e.target)));
+    order.mode === 'test' ? openRazorpay() : openCheckout();
+  } catch (err) { showError('We couldn\'t start the payment', err.message); }
 };
-function fail(msg) { $('#err').innerHTML = `<div class="errors">${esc(msg)}</div>`; busy = false; $('#go').disabled = false; }
+function reset() { busy = false; $('#go').disabled = false; $('#go').textContent = `Pay ${rupees(cfg.amount)} & enrol`; }
+function showError(title, msg) {
+  $('#err').innerHTML = `<div class="fail" role="alert"><span>⚠️</span><div><b>${esc(title)}</b>${esc(msg)}</div></div>`;
+  reset();
+}
+const declined = msg => showError('Payment failed', `${msg} No money was deducted. Please try again or use another method.`);
 
-function openRazorpay(order) {
+function openRazorpay() {
   const rzp = new Razorpay({
     key: order.keyId, order_id: order.orderId, amount: order.amount, currency: order.currency,
     name: 'Alcovia', description: 'Ambition Building Program · first month',
     prefill: { name: order.enrollment.parentName, email: order.enrollment.parentEmail, contact: order.enrollment.parentPhone },
     theme: { color: '#7b1e2b' },
     handler: async resp => {
-      try { const r = await post('/api/pay/verify', resp); success(order, r); } catch (err) { fail(err.message); }
+      try { success(await post('/api/pay/verify', resp)); } catch (err) { showError('We couldn\'t confirm your payment', err.message + ' If money was deducted, it will be confirmed automatically within a few minutes.'); }
     },
-    modal: { ondismiss: () => fail('Payment cancelled. You can try again.') },
+    modal: { ondismiss: () => { if (busy) reset(); } },
   });
-  rzp.on('payment.failed', r => fail(r.error?.description ?? 'Payment failed'));
+  rzp.on('payment.failed', r => {
+    const reason = r.error?.description ?? 'The payment did not go through.';
+    post('/api/pay/failed', { orderId: order.orderId, reason }).catch(() => {});
+    declined(reason);
+  });
   rzp.open();
 }
 
-function openMock(order) {
+// Built-in checkout used when no Razorpay keys are configured. It goes through the same signed-webhook path.
+function openCheckout() {
   const bg = document.createElement('div');
   bg.className = 'sheet-bg';
-  bg.innerHTML = `<div class="sheet"><div class="sheet-head"><div class="small" style="opacity:.7">Demo payment gateway</div><div style="font:600 20px var(--serif)">₹${(order.amount / 100).toLocaleString('en-IN')}</div><div class="small" style="opacity:.7">${esc(order.orderId)}</div></div>
-    <div class="sheet-body stack"><div class="testcard">Test card 4111 1111 1111 1111<br>Exp 12/30 · CVV 123</div>
-    <div class="small muted">This stands in for Razorpay Checkout. On success it fires the same signed <code>payment.captured</code> webhook, twice, to show duplicates are ignored.</div>
-    <button class="btn primary paybtn" id="mock-pay">Pay ₹${(order.amount / 100).toLocaleString('en-IN')}</button><button class="btn paybtn" id="mock-cancel">Cancel</button></div></div>`;
+  bg.innerHTML = `<div class="sheet" role="dialog" aria-modal="true" aria-label="Checkout">
+    <div class="sheet-head"><div><div class="small muted">Alcovia · first month</div><div class="amt">${rupees(order.amount)}</div></div><span class="test-tag">Test mode</span></div>
+    <div class="sheet-body" id="sb">
+      <div class="methods"><button type="button" class="on" data-m="upi">UPI</button><button type="button" data-m="card">Card</button></div>
+      <form id="pf" class="stack">
+        <div id="m-upi"><label class="field"><span>UPI ID</span><input name="vpa" placeholder="name@bank" value="success@upi" autocomplete="off"></label></div>
+        <div id="m-card" class="hidden stack">
+          <label class="field"><span>Card number</span><input name="card" inputmode="numeric" placeholder="1234 5678 9012 3456" value="4111 1111 1111 1111" autocomplete="off"></label>
+          <div class="grid2"><label class="field"><span>Expiry</span><input placeholder="MM/YY" value="12/30" autocomplete="off"></label><label class="field"><span>CVV</span><input placeholder="123" value="123" autocomplete="off"></label></div>
+        </div>
+        <button class="btn primary paybtn" id="pp">Pay ${rupees(order.amount)}</button>
+        <button type="button" class="btn ghost paybtn" id="pc">Cancel</button>
+      </form>
+    </div></div>`;
   document.body.append(bg);
-  $('#mock-cancel').onclick = () => { bg.remove(); fail('Payment cancelled. You can try again.'); };
-  $('#mock-pay').onclick = async () => {
-    $('#mock-pay').disabled = true; $('#mock-pay').textContent = 'Processing…';
-    try { const r = await post('/api/pay/mock-complete', { orderId: order.orderId }); bg.remove(); success(order, r); }
-    catch (err) { bg.remove(); fail(err.message); }
+  let method = 'upi';
+  bg.querySelectorAll('[data-m]').forEach(b => b.onclick = () => {
+    method = b.dataset.m;
+    bg.querySelectorAll('[data-m]').forEach(x => x.classList.toggle('on', x === b));
+    $('#m-upi').classList.toggle('hidden', method !== 'upi'); $('#m-card').classList.toggle('hidden', method !== 'card');
+  });
+  $('#pc').onclick = () => { bg.remove(); reset(); };
+  $('#pf').onsubmit = async e => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    $('#sb').innerHTML = `<div class="spinner"></div><p class="muted" style="text-align:center">${method === 'upi' ? 'Waiting for you to approve in your UPI app…' : 'Contacting your bank…'}</p>`;
+    await new Promise(r => setTimeout(r, 1400));
+    try {
+      const r = await post('/api/pay/mock-complete', { orderId: order.orderId, ...(method === 'upi' ? { vpa: fd.get('vpa') } : { card: fd.get('card') }) });
+      bg.remove(); success(r);
+    } catch (err) { bg.remove(); declined(err.message); }
   };
 }
 
-function success(order, r) {
+function success() {
   const e = order.enrollment;
   $('#panel').innerHTML = `<div class="done"><div class="tick">✓</div><h2>Welcome to Alcovia, ${esc(e.name.split(' ')[0])}!</h2>
-    <p class="muted">Payment received. Here's what happens next — automatically:</p>
-    <ol class="steps"><li>${esc(e.parentName)} gets a secure onboarding form on WhatsApp & email <span class="faint">(between 8 AM and 8 PM)</span></li><li>After the form, the app download link goes to you${e.studentPhone ? ' and your child' : ''}</li><li>Your child logs in and answers a few questions to personalise their plan</li></ol>
-    ${r.duplicateDelivery?.duplicate ? '<div class="notice small" style="margin-top:10px">Demo: the webhook was delivered twice; the second one was recognised and ignored.</div>' : ''}
-    <div class="row" style="justify-content:center;margin-top:16px"><a class="btn" href="/admin#/student/${r.studentId}" target="_blank">See it in the admin panel ↗</a><a class="btn" href="/pay">Enrol another</a></div></div>`;
+    <p class="muted">Payment of ${rupees(order.amount)} received. A receipt is on its way to ${esc(e.parentEmail)}.</p>
+    <ol class="steps"><li>We'll send ${esc(e.parentName.split(' ')[0])} a short onboarding form on WhatsApp and email</li><li>Once it's done, the Alcovia app link goes to you${e.studentPhone ? ` and ${esc(e.name.split(' ')[0])}` : ''}</li><li>${esc(e.name.split(' ')[0])} logs in and answers a few questions to personalise their plan</li></ol>
+    <p class="small faint" style="margin-top:6px">Messages are sent between 8 AM and 8 PM. Your CRO will be in touch.</p></div>`;
 }
 </script>
 </body>

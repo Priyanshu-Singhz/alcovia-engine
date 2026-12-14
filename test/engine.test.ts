@@ -165,3 +165,15 @@ test('engagement: no nudge on activation day; student, then parent, then CRO; se
   assert.deepEqual(roles('session_reminder'), ['cro', 'parent', 'student']);
   assert.deepEqual(roles('session_missed'), ['cro', 'parent', 'student']);
 });
+
+test('failed payment never starts onboarding and is surfaced for ops; a later success clears it', async () => {
+  const order = await rp.createOrder({ name: 'Failpay Kid', parentName: 'Fp Parent', parentPhone: '9877777744', parentEmail: 'fp@example.com' });
+  const f = rp.buildSignedWebhook(order.orderId, 'pay_fail', 'Your bank declined this card.');
+  rp.handleWebhook(f.body, f.signature);
+  assert.equal(q.get<{ n: number }>(`SELECT COUNT(*) n FROM students WHERE name = 'Failpay Kid'`)!.n, 0);
+  assert.ok(admin.needsAttention().some(i => i.kind === 'payment_failed' && i.title.includes('Failpay Kid')));
+  const retry = await rp.createOrder({ name: 'Failpay Kid', parentName: 'Fp Parent', parentPhone: '9877777744', parentEmail: 'fp@example.com' });
+  const ok = rp.buildSignedWebhook(retry.orderId, 'pay_ok');
+  rp.handleWebhook(ok.body, ok.signature);
+  assert.ok(!admin.needsAttention().some(i => i.kind === 'payment_failed' && i.title.includes('Failpay Kid')), 'cleared once they paid');
+});
