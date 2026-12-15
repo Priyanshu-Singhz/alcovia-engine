@@ -75,7 +75,8 @@ async function refresh() {
     state.overview = o;
     renderClock(o.clock, o.paymentMode);
     $('#attn-count').textContent = o.attentionCount || '';
-    if (state.view === 'pipeline') drawPipeline();
+    const sig = JSON.stringify({ m: o.metrics, s: o.students });
+    if (state.view === 'pipeline' && (sig !== state.pipelineSig || !$('#board')?.childElementCount)) { state.pipelineSig = sig; drawPipeline(); }
     if (state.view === 'attention' && !document.activeElement?.closest('#view')) viewAttention(true);
     if (state.drawerId) loadDrawer(true);
   } catch (e) { console.error(e); }
@@ -186,6 +187,10 @@ async function loadDrawer(silent) {
   let d;
   try { d = await api(`/api/admin/students/${id}`); } catch (e) { if (!silent) $('#drawer-body').innerHTML = errorBox(e); return; }
   if (id !== state.drawerId) return;
+  // The 3s background refresh re-renders only when something changed, so it never swaps the DOM under a click.
+  const sig = state.drawerTab + JSON.stringify(d);
+  if (silent && sig === state.drawerSig) return;
+  state.drawerSig = sig;
   const s = d.student;
   const isPaid = d.events.some(e => e.kind === 'payment');
   const scrollTop = $('.drawer-panel').scrollTop;
