@@ -75,7 +75,7 @@ async function refresh() {
     state.overview = o;
     renderClock(o.clock, o.paymentMode);
     $('#attn-count').textContent = o.attentionCount || '';
-    const sig = JSON.stringify({ m: o.metrics, s: o.students });
+    const sig = JSON.stringify({ m: o.metrics, s: o.students.map(({ inStageMs, ...x }) => x) }); // inStageMs ticks every poll; inStage (text) only changes per minute
     if (state.view === 'pipeline' && (sig !== state.pipelineSig || !$('#board')?.childElementCount)) { state.pipelineSig = sig; drawPipeline(); }
     if (state.view === 'attention' && !document.activeElement?.closest('#view')) viewAttention(true);
     if (state.drawerId) loadDrawer(true);
