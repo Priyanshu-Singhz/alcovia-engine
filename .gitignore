@@ -1,5 +1,6 @@
 node_modules
-data/*.db*
+data/
 .env
 .DS_Store
 LOOM-NOTES.md
+dist/

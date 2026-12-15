@@ -11,16 +11,26 @@ export const MINUTE = 60_000;
 export const DAY = 24 * HOUR;
 const IST_OFFSET = 330 * MINUTE;
 
+// The offset is cached in memory and re-read from the DB at the start of every request / worker tick
+// (loadClock), so now() stays synchronous and every serverless instance agrees on the virtual time.
+let offset = 0;
 export function now(): number {
-  return Date.now() + Number(kvGet('clock_offset_ms') ?? 0);
+  return Date.now() + offset;
 }
 export function clockOffset(): number {
-  return Number(kvGet('clock_offset_ms') ?? 0);
+  return offset;
+}
+export async function loadClock() {
+  offset = Number((await kvGet('clock_offset_ms')) ?? 0);
 }
 /** Move the virtual clock to `t` (forward only: time travel backwards would break invariants). */
-export function setNow(t: number) {
-  const offset = t - Date.now();
-  if (offset > clockOffset()) kvSet('clock_offset_ms', String(offset));
+export async function setNow(t: number) {
+  const o = t - Date.now();
+  if (o > offset) { offset = o; await kvSet('clock_offset_ms', String(o)); }
+}
+export async function resetClock() {
+  offset = 0;
+  await kvSet('clock_offset_ms', '0');
 }
 
 /** Start (as epoch ms) of the IST calendar day containing t. */

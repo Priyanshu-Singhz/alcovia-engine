@@ -33,20 +33,20 @@ export async function createOrder(input: EnrollmentInput) {
   } else {
     orderId = `order_mock_${crypto.randomBytes(7).toString('hex')}`;
   }
-  q.run('INSERT INTO payment_orders(order_id, amount, mode, enrollment, status, created_at) VALUES (?,?,?,?,?,?)',
+  await q.run('INSERT INTO payment_orders(order_id, amount, mode, enrollment, status, created_at) VALUES (?,?,?,?,?,?)',
     orderId, PRICE_PAISE, razorpayMode(), JSON.stringify(enrollment), 'created', now());
   return { orderId, amount: PRICE_PAISE, currency: 'INR', keyId: razorpayMode() === 'test' ? keyId() : null, mode: razorpayMode(), enrollment };
 }
 
-function startFromOrder(orderId: string, paymentId: string, via: string) {
-  const order = q.get<{ enrollment: string; status: string }>('SELECT enrollment, status FROM payment_orders WHERE order_id = ?', orderId);
+async function startFromOrder(orderId: string, paymentId: string, via: string) {
+  const order = await q.get<{ enrollment: string; status: string }>('SELECT enrollment, status FROM payment_orders WHERE order_id = ?', orderId);
   if (!order) throw Object.assign(new Error('Unknown order'), { status: 404 });
-  q.run(`UPDATE payment_orders SET status = 'paid', payment_id = COALESCE(payment_id, ?) WHERE order_id = ?`, paymentId, orderId);
+  await q.run(`UPDATE payment_orders SET status = 'paid', payment_id = COALESCE(payment_id, ?) WHERE order_id = ?`, paymentId, orderId);
   return enterPipeline('payment', `razorpay:order:${orderId}`, JSON.parse(order.enrollment), { orderId, paymentId, via }, `razorpay(${via})`);
 }
 
 /** Browser callback after Checkout succeeds. Signature = HMAC(order_id|payment_id, key_secret). */
-export function verifyCheckout(p: { razorpay_order_id: string; razorpay_payment_id: string; razorpay_signature: string }) {
+export async function verifyCheckout(p: { razorpay_order_id: string; razorpay_payment_id: string; razorpay_signature: string }) {
   if (razorpayMode() !== 'test') throw Object.assign(new Error('Not in Razorpay test mode'), { status: 400 });
   const expected = hmac(keySecret(), `${p.razorpay_order_id}|${p.razorpay_payment_id}`);
   if (!safeEqual(expected, String(p.razorpay_signature ?? ''))) throw Object.assign(new Error('Invalid payment signature'), { status: 400 });
@@ -54,13 +54,13 @@ export function verifyCheckout(p: { razorpay_order_id: string; razorpay_payment_
 }
 
 /** Webhook (payment.captured / order.paid). Raw body signature checked before anything is trusted. */
-export function handleWebhook(rawBody: string, signature: string | undefined) {
+export async function handleWebhook(rawBody: string, signature: string | undefined) {
   const expected = hmac(webhookSecret(), rawBody);
   if (!signature || !safeEqual(expected, signature)) throw Object.assign(new Error('Invalid webhook signature'), { status: 401 });
   const evt = JSON.parse(rawBody);
   const payment = evt?.payload?.payment?.entity;
   if (evt?.event === 'payment.failed' && payment?.order_id) {
-    recordPaymentFailure(payment.order_id, payment.error_description ?? 'Payment failed');
+    await recordPaymentFailure(payment.order_id, payment.error_description ?? 'Payment failed');
     return { failed: true };
   }
   if (!['payment.captured', 'order.paid'].includes(evt?.event) || !payment?.order_id) return { ignored: evt?.event ?? 'unknown' };
@@ -68,8 +68,8 @@ export function handleWebhook(rawBody: string, signature: string | undefined) {
 }
 
 /** A failed attempt never starts onboarding; it is recorded so ops can help the parent finish paying. */
-export function recordPaymentFailure(orderId: string, reason: string) {
-  q.run(`UPDATE payment_orders SET status = CASE WHEN status = 'paid' THEN status ELSE 'failed' END,
+export async function recordPaymentFailure(orderId: string, reason: string) {
+  await q.run(`UPDATE payment_orders SET status = CASE WHEN status = 'paid' THEN status ELSE 'failed' END,
     failure = ?, failed_at = ?, failed_attempts = failed_attempts + 1, acknowledged = 0 WHERE order_id = ?`, String(reason).slice(0, 200), now(), orderId);
 }
 

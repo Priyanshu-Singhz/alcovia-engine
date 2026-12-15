@@ -127,8 +127,17 @@ export const DEFAULT_CONFIG: Config = {
   },
 };
 
+// Like the clock, config is cached and re-read at the start of each request / worker tick (loadConfig),
+// so the many places that read it stay synchronous. Saving updates the cache immediately.
+let cached: Config = structuredClone(DEFAULT_CONFIG);
 export function getConfig(): Config {
-  const raw = kvGet('config');
+  return cached;
+}
+export async function loadConfig() {
+  cached = merged(await kvGet('config'));
+}
+
+function merged(raw: string | undefined): Config {
   if (!raw) return structuredClone(DEFAULT_CONFIG);
   const saved = JSON.parse(raw) as Partial<Config>;
   // Merge so newly added keys get defaults when an older config is stored.
@@ -174,9 +183,12 @@ export function validateConfig(c: Config): string[] {
   return errs;
 }
 
-export function saveConfig(c: Config): string[] {
+export async function saveConfig(c: Config): Promise<string[]> {
   const errs = validateConfig(c);
-  if (!errs.length) kvSet('config', JSON.stringify(c));
+  if (!errs.length) {
+    await kvSet('config', JSON.stringify(c));
+    cached = merged(JSON.stringify(c));
+  }
   return errs;
 }
 

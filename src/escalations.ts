@@ -13,21 +13,21 @@ const TEMPLATE_FOR: Record<string, string> = {
 };
 
 /** Must run inside a transaction. Returns false if an identical task already exists. */
-export function raiseEscalation(studentId: number, kind: string, reason: string, dedupeKey: string, extraVars: Record<string, unknown> = {}): boolean {
-  const r = q.run(`INSERT OR IGNORE INTO escalations(student_id, kind, reason, dedupe_key, created_at) VALUES (?,?,?,?,?)`,
+export async function raiseEscalation(studentId: number, kind: string, reason: string, dedupeKey: string, extraVars: Record<string, unknown> = {}): Promise<boolean> {
+  const r = await q.run(`INSERT INTO escalations(student_id, kind, reason, dedupe_key, created_at) VALUES (?,?,?,?,?) ON CONFLICT (dedupe_key) DO NOTHING`,
     studentId, kind, reason, dedupeKey, now());
-  if (Number(r.changes) !== 1) return false;
+  if (r.changes !== 1) return false;
   const tpl = TEMPLATE_FOR[kind];
-  const cro = croRecipient(studentId);
+  const cro = await croRecipient(studentId);
   if (tpl && cro) {
-    enqueueNotification({
-      studentId, template: tpl, vars: { ...studentVars(studentId), reason, ...extraVars },
+    await enqueueNotification({
+      studentId, template: tpl, vars: { ...(await studentVars(studentId)), reason, ...extraVars },
       recipients: [cro], dedupeKey: `esc:${dedupeKey}`,
     });
   }
   return true;
 }
 
-export function resolveEscalation(id: number, resolution: string) {
-  q.run('UPDATE escalations SET resolved_at=?, resolution=? WHERE id=? AND resolved_at IS NULL', now(), resolution, id);
+export async function resolveEscalation(id: number, resolution: string) {
+  await q.run('UPDATE escalations SET resolved_at=?, resolution=? WHERE id=? AND resolved_at IS NULL', now(), resolution, id);
 }

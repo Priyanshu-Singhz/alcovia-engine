@@ -122,44 +122,44 @@ export function progress(t: Tree, a: Answers): { answered: number; remainingEsti
 
 // ---- persistence -------------------------------------------------------------------------
 
-export function activeTreeVersion(): number {
-  return q.get<{ v: number }>('SELECT MAX(version) v FROM question_trees')?.v ?? 0;
+export async function activeTreeVersion(): Promise<number> {
+  return (await q.get<{ v: number | null }>('SELECT MAX(version) v FROM question_trees'))?.v ?? 0;
 }
-export function getTree(version?: number | null): Tree {
-  const v = version ?? activeTreeVersion();
-  const row = q.get<{ tree: string }>('SELECT tree FROM question_trees WHERE version = ?', v);
+export async function getTree(version?: number | null): Promise<Tree> {
+  const v = version ?? await activeTreeVersion();
+  const row = await q.get<{ tree: string }>('SELECT tree FROM question_trees WHERE version = ?', v);
   return row ? JSON.parse(row.tree) : DEFAULT_TREE;
 }
-export function saveTree(t: Tree, note: string): { version?: number; errors: string[] } {
+export async function saveTree(t: Tree, note: string): Promise<{ version?: number; errors: string[] }> {
   const errors = validateTree(t);
   if (errors.length) return { errors };
-  const r = q.run('INSERT INTO question_trees(tree, created_at, note) VALUES (?,?,?)', JSON.stringify(t), now(), note);
-  return { version: Number(r.lastInsertRowid), errors: [] };
+  const r = await q.run('INSERT INTO question_trees(tree, created_at, note) VALUES (?,?,?) RETURNING version', JSON.stringify(t), now(), note);
+  return { version: r.rows[0].version, errors: [] };
 }
 
-export function getAnswers(studentId: number): Answers {
+export async function getAnswers(studentId: number): Promise<Answers> {
   const out: Answers = {};
-  for (const r of q.all<{ question_id: string; value: string }>('SELECT question_id, value FROM answers WHERE student_id = ?', studentId)) {
+  for (const r of await q.all<{ question_id: string; value: string }>('SELECT question_id, value FROM answers WHERE student_id = ?', studentId)) {
     out[r.question_id] = JSON.parse(r.value);
   }
   return out;
 }
 
-export function answer(studentId: number, tree: Tree, questionId: string, value: string | string[]) {
+export async function answer(studentId: number, tree: Tree, questionId: string, value: string | string[]) {
   const qq = tree.questions.find(x => x.id === questionId);
   if (!qq) throw Object.assign(new Error('Unknown question'), { status: 400 });
-  const current = getAnswers(studentId);
+  const current = await getAnswers(studentId);
   if (!evalCond(qq.when, current)) throw Object.assign(new Error('Question does not apply to this student'), { status: 409 });
   // Validate the value against the question.
   if (qq.type === 'single' && (typeof value !== 'string' || !qq.options!.some(o => o.value === value))) throw Object.assign(new Error('Pick one option'), { status: 400 });
   if (qq.type === 'multi' && (!Array.isArray(value) || !value.length || value.some(v => !qq.options!.some(o => o.value === v)))) throw Object.assign(new Error('Pick at least one option'), { status: 400 });
   if (qq.type === 'text' && (typeof value !== 'string' || !value.trim() || value.length > 500)) throw Object.assign(new Error('Answer required (max 500 chars)'), { status: 400 });
 
-  tx(() => {
+  await tx(async () => {
     const next = pruneAnswers(tree, { ...current, [questionId]: value });
-    q.run('DELETE FROM answers WHERE student_id = ?', studentId);
+    await q.run('DELETE FROM answers WHERE student_id = ?', studentId);
     for (const [k, v] of Object.entries(next)) {
-      q.run('INSERT INTO answers(student_id, question_id, value, at) VALUES (?,?,?,?)', studentId, k, JSON.stringify(v), now());
+      await q.run('INSERT INTO answers(student_id, question_id, value, at) VALUES (?,?,?,?)', studentId, k, JSON.stringify(v), now());
     }
   });
 }

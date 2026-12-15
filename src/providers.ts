@@ -22,7 +22,7 @@ export interface OutgoingMessage {
 }
 
 export async function send(msg: OutgoingMessage, transientFailurePercent: number): Promise<SendResult> {
-  const prior = q.get<{ message_id: string }>('SELECT message_id FROM provider_log WHERE idempotency_key = ?', msg.idempotencyKey);
+  const prior = await q.get<{ message_id: string }>('SELECT message_id FROM provider_log WHERE idempotency_key = ?', msg.idempotencyKey);
   if (prior) return { ok: true, messageId: prior.message_id, deduped: true };
 
   await new Promise(r => setTimeout(r, 5)); // pretend network
@@ -41,7 +41,7 @@ export async function send(msg: OutgoingMessage, transientFailurePercent: number
     return { ok: false, permanent: false, error: 'Provider 503 (simulated transient failure)' };
   }
   const messageId = `${msg.channel.slice(0, 2)}_${crypto.randomBytes(6).toString('hex')}`;
-  q.run('INSERT INTO provider_log(idempotency_key, channel, message_id, at) VALUES (?,?,?,?)',
+  await q.run('INSERT INTO provider_log(idempotency_key, channel, message_id, at) VALUES (?,?,?,?)',
     msg.idempotencyKey, msg.channel, messageId, now());
   return { ok: true, messageId, deduped: false };
 }

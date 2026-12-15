@@ -20,8 +20,13 @@ export interface Student {
   possible_duplicate_of: number | null; question_tree_version: number | null; created_at: number;
 }
 
-export function getStudent(id: number): Student | undefined {
+export function getStudent(id: number): Promise<Student | undefined> {
   return q.get<Student>('SELECT * FROM students WHERE id = ?', id);
+}
+/** Inside a transaction: read the student and hold its row lock until commit, so two concurrent
+ *  events for the same student (double-submitted form, webhook + callback) apply one after the other. */
+export function lockStudent(id: number): Promise<Student | undefined> {
+  return q.get<Student>('SELECT * FROM students WHERE id = ? FOR UPDATE', id);
 }
 
 /** Accepts "98765 43210", "+91-9876543210", "09876543210" -> "+919876543210". Throws if not an Indian mobile. */
@@ -39,10 +44,10 @@ export function normalizeEmail(raw: string): string {
 }
 
 /** Least-loaded CRO among students not yet active (simple, fair, explainable). */
-export function pickCro(): number | null {
-  return q.get<{ id: number }>(
+export async function pickCro(): Promise<number | null> {
+  return (await q.get<{ id: number }>(
     `SELECT c.id FROM cros c LEFT JOIN students s ON s.cro_id = c.id AND s.stage != 'ACTIVE'
-     GROUP BY c.id ORDER BY COUNT(s.id), c.id LIMIT 1`)?.id ?? null;
+     GROUP BY c.id ORDER BY COUNT(s.id), c.id LIMIT 1`))?.id ?? null;
 }
 
 export function parentRecipient(s: Student): Recipient {
@@ -51,8 +56,8 @@ export function parentRecipient(s: Student): Recipient {
 export function studentRecipient(s: Student): Recipient | null {
   return s.student_phone ? { role: 'student', name: s.name, phone: s.student_phone } : null;
 }
-export function croRecipient(studentId: number): Recipient | null {
-  const c = q.get<{ name: string; phone: string; email: string }>(
+export async function croRecipient(studentId: number): Promise<Recipient | null> {
+  const c = await q.get<{ name: string; phone: string; email: string }>(
     'SELECT c.* FROM cros c JOIN students s ON s.cro_id = c.id WHERE s.id = ?', studentId);
   return c ? { role: 'cro', name: c.name, phone: c.phone, email: c.email } : null;
 }
@@ -64,10 +69,10 @@ export function humanDuration(ms: number): string {
   return `${Math.floor(h / 24)}d ${h % 24}h`;
 }
 
-export function studentVars(id: number): Record<string, unknown> {
-  const s = getStudent(id);
+export async function studentVars(id: number): Promise<Record<string, unknown>> {
+  const s = await getStudent(id);
   if (!s) return {};
-  const cro = q.get<{ name: string; phone: string }>('SELECT name, phone FROM cros WHERE id = ?', s.cro_id ?? -1);
+  const cro = await q.get<{ name: string; phone: string }>('SELECT name, phone FROM cros WHERE id = ?', s.cro_id ?? -1);
   return {
     studentName: s.name, studentFirst: s.name.split(' ')[0], parentName: s.parent_name, parentPhone: s.parent_phone,
     croName: cro?.name ?? 'your CRO', croPhone: cro?.phone ?? '', source: s.source,
