@@ -2,6 +2,8 @@
 
 **Run** (Node ≥ 22.13): `npm install && npm start` → `localhost:4100/admin` · `/pay` · `/app`. No database to set up: locally it uses PGlite (embedded Postgres); set `DATABASE_URL` to use a real Postgres. `npm test` runs the suite. Optional `.env` (see `.env.example`): Razorpay **test** keys (otherwise a mock gateway sends the same signed webhook), `ADMIN_PASSWORD`, `DEMO_MODE=0`.
 
+**Live demo:** https://alcovia-engine-zeta.vercel.app/admin (also `/pay`, `/app`; use *Demo tools → Reset* for a clean run).
+
 **Hosted:** Vercel (one serverless function, `npm run build:vercel`) + Supabase Postgres. There is no always-on worker, so Supabase `pg_cron` calls `/api/cron/tick` every minute, and API requests also run any due jobs.
 
 **Demo:** pay on `/pay` → use the admin clock bar (**+4h**, **→ 8 AM**, **Next event**) to watch reminders held to 08:00 → open the form link from the Outbox → log in on `/app` with the OTP → answer the questions → Active. Test contacts: phone ending `000` has no WhatsApp (SMS fallback), `999` is invalid, `777` is flaky (retried); an email containing `bounce` hard-bounces.
